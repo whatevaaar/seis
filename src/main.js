@@ -200,6 +200,27 @@ for(const [dx,dz] of debrisSpots){
   box(dx-0.45,0,dz-0.35, dx+0.4,h,dz+0.4, 2, false, true);          // one clean chunk
 }
 
+// ===========================================================================
+// THE MOTIVATED KEY LIGHT — its VISIBLE SOURCE. matId 6 = pure blown-white
+// emitter (the world shader forces it to paper-white, bypassing all shading, so
+// the eye instantly reads WHERE the light comes from). This is the fixture whose
+// POSITION the SDF shadow march obeys (ART.KEY_POS ~= (0, 2.4, 57.5), low & at the
+// far end), so every pillar / cover / El Traje shadow radiates back toward the
+// camera, AWAY from this one source. Placed LOW & down-alley => long raking
+// shadows the design wants. All decoration (collide=false, blood=false): it never
+// changes movement / LOS / feel. ONE shadow-casting key — the other ceiling lamps
+// & skylight stay bright-but-passive (they do NOT drive the SDF march).
+const KFZ = AL - 2.5;                 // far end of the corridor (z ~= 57.5)
+// a BIG bright DOORWAY/WINDOW glare filling the far wall: the dominant source,
+// unmistakable straight down the alley. Bottom near the floor, rising past
+// mid-height — tall & wide so it reads as a blazing open doorway (and so it is NOT
+// fully hidden behind down-alley cover / El Traje). It sits LOW enough (and the SDF
+// KEY_POS lower still) to motivate the LONG raking shadows.
+box(-3.2, 0.1, KFZ, 3.2, 5.6, KFZ+0.35, 6, false, false);
+// a low-hung work-lamp box just in front of it, at the key's exact height, so the
+// low point-source reads in 3D (a bright lamp hovering at chest/door height).
+box(-1.0, 1.9, KFZ-0.7, 1.0, 3.0, KFZ-0.3, 6, false, false);
+
 /* ---- the DUMMY: hatted noir silhouette placeholder for "El Traje" ---- */
 function makeDummy(x,z){
   const y0=0;
@@ -1260,7 +1281,11 @@ const lightVP=new Float32Array(16);
 const lView=new Float32Array(16);
 const lProj=new Float32Array(16);
 const ctr=V3();
-const lightDir=V3(); vnorm(lightDir,V3(-0.55,-0.85,-0.35)); // hard key light, high & raking
+// Shadow-map key DIRECTION — now DERIVED from the motivated far-end key so the
+// shadow map AGREES with the positioned SDF key (no fighting). Points FROM the
+// far-end fixture back down the corridor toward spawn (ART.KEY_DIR_*), low &
+// raking, so the (secondary) shadow-map term rakes the same way the SDF shadows do.
+const lightDir=V3(); vnorm(lightDir,V3(ART.KEY_DIR_X,ART.KEY_DIR_Y,ART.KEY_DIR_Z));
 const lEye=V3(), lCtr=V3(18,0,28), lUp=V3(0,1,0);
 
 let depthReady=false;

@@ -105,18 +105,22 @@ fn mapScene(p: vec3<f32>)->f32{
   return d;
 }
 
-// soft hard-shadow ray-march (Inigo Quilez style) toward the key light. Returns
-// 1.0 = fully lit, 0.0 = fully shadowed. SHADOW_K is high => a tight ~1px penumbra
-// (crisp comic edge), not soft fill. Bounded steps => cheap.
-fn keyShadow(ro: vec3<f32>, rd: vec3<f32>)->f32{
+// soft hard-shadow ray-march (Inigo Quilez style) toward the key light POSITION.
+// Returns 1.0 = fully lit, 0.0 = fully shadowed. We march from the surface toward
+// the key and STOP AT THE LIGHT (maxT = distance to the source): an occluder only
+// shadows the point if it sits BETWEEN the point and the light, so every shadow
+// radiates AWAY from the one visible source. SHADOW_K is high => a tight ~1px
+// penumbra (crisp comic edge). Bounded steps => cheap.
+fn keyShadow(ro: vec3<f32>, rd: vec3<f32>, maxT: f32)->f32{
   var res = 1.0;
   var t = ${ART.SHADOW_BIAS.toFixed(3)};
+  let lim = min(maxT, ${ART.SHADOW_MAXDIST.toFixed(1)});
   for(var i=0; i<${ART.SHADOW_STEPS|0}; i=i+1){
+    if(t > lim){ break; }                      // reached the light un-occluded => lit
     let h = mapScene(ro + rd*t);
     if(h < ${ART.SHADOW_EPS.toFixed(3)}){ return 0.0; }
     res = min(res, ${ART.SHADOW_K.toFixed(2)} * h / t);
     t = t + clamp(h, 0.06, 1.2);
-    if(t > ${ART.SHADOW_MAXDIST.toFixed(1)}){ break; }
   }
   return clamp(res, 0.0, 1.0);
 }
@@ -145,24 +149,33 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
     alb = 0.90 - flute;
   } else if(m<4.5){ // El Traje body
     alb = 0.045;
-  } else { // El Traje hat
+  } else if(m<5.5){ // El Traje hat
     alb = 0.02;
+  } else { // matId 6 — the KEY LIGHT FIXTURE (blown-white emitter)
+    alb = 1.0;
   }
 
-  let isFigure = select(0.0, 1.0, m>3.5);
+  // the emitter reads as the SOURCE: force it to pure blown paper-white, bypassing
+  // all shading/shadowing so the eye locks onto WHERE the light comes from.
+  let isEmitter = select(0.0, 1.0, m>5.5);
+  let isFigure = select(0.0, 1.0, m>3.5 && m<5.5);
 
   // =====================================================================
   // THE RAKING KEY LIGHT (SDF ray-march). One hard, low directional key. We
   // march from the surface toward the key; a blocked ray = cast shadow. This is
   // the chiaroscuro that was missing: long crisp shadows + El Traje's cast shadow.
   // =====================================================================
-  let KEY = normalize(vec3<f32>(${ART.KEY_DIR_X.toFixed(3)}, ${ART.KEY_DIR_Y.toFixed(3)}, ${ART.KEY_DIR_Z.toFixed(3)}));
-  let Lk = -KEY;                               // direction FROM surface TO the key
+  // The key is a POSITIONED source at the far end of the corridor (visible fixture).
+  let KEY_POS = vec3<f32>(${ART.KEY_POS_X.toFixed(3)}, ${ART.KEY_POS_Y.toFixed(3)}, ${ART.KEY_POS_Z.toFixed(3)});
+  let toKey = KEY_POS - i.wpos;                // vector FROM surface TO the key
+  let keyDist = length(toKey);
+  let Lk = toKey / max(keyDist, 1e-4);         // per-point direction TO the key
   let ndk = max(dot(N, Lk), 0.0);             // key diffuse term
-  // only env surfaces march (the figure is handled by its own register + shell).
+  // only env surfaces march (the figure is handled by its own register + shell;
+  // the emitter is pure source and never shadows itself).
   var keyLit = 1.0;
-  if(isFigure < 0.5){
-    keyLit = keyShadow(i.wpos, Lk);
+  if(isFigure < 0.5 && isEmitter < 0.5){
+    keyLit = keyShadow(i.wpos, Lk, keyDist);   // march toward the ACTUAL light position
   }
 
   let amb = ${ART.AMBIENT.toFixed(3)};
@@ -203,22 +216,28 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
     // to SOLID BLACK as a connected mass. This keeps the frame BIMODAL (white paper
     // vs black pool) instead of a CAD-gray wash. We DON'T dip luminance here (that
     // made grays); the mask does the work downstream.
-    let inShadow = smoothstep(0.25, 0.75, 1.0 - keyLit);   // 1 where the key is blocked
-    // depth gate: near spawn stays navigable white; the far corridor pools black.
-    let depthGate = smoothstep(${ART.POOL_DEPTH_Z.toFixed(1)}, ${ART.POOL_DEPTH_FADE.toFixed(1)}, i.wpos.z);
-    // short cast shadows near cover still read: allow a pool wherever the key is
-    // DEEPLY blocked (a hard shadow core). Ramp it in with a little depth so the
-    // IMMEDIATE navigable area near the camera stays cleaner paper-white, while
-    // cover/far shadow still pools into bold connected black masses.
-    let coreGate = smoothstep(8.0, 16.0, i.wpos.z);
-    let corePool = smoothstep(0.7, 0.95, 1.0 - keyLit) * coreGate;
-    let poolAmt = max(inShadow * depthGate, corePool);
+    let inShadow = smoothstep(0.30, 0.65, 1.0 - keyLit);   // 1 where the key is blocked (crisp edge)
+    // The dramatic long shadows the design loves live on the FLOOR (the cast
+    // shadows raking back toward the camera from the far source). We pool strongly
+    // on up-facing surfaces (the floor) and let the WALLS stay paper-white with
+    // contour, so the frame stays BIMODAL (bright paper + bold floor shadows)
+    // instead of crushing whole walls to muddy black. upFace ~ 1 on the floor.
+    let upFace = smoothstep(0.55, 0.95, N.y);
+    // keep the IMMEDIATE spawn area (very near camera / low z) navigable white, but
+    // let a cast shadow pool as soon as it is genuinely occluded past the first
+    // cover. No "far = black" depth bias anymore (the area by the source is BRIGHT).
+    let nearGate = smoothstep(3.0, 9.0, i.wpos.z);
+    let poolAmt = inShadow * upFace * nearGate;
     // gently bias luminance toward the floor so the masked area already reads dark
     // (so the sobel seams inside the pool don't fight it), but let the MASK commit it.
     c = mix(c, ${ART.POOL_FLOOR.toFixed(3)}, poolAmt * ${ART.SHADOW_DARK.toFixed(3)});
     // export the authored-black-pool strength (for post dilation -> solid masses).
     allowBlack = poolAmt;
   }
+
+  // THE VISIBLE SOURCE: the key fixture blows out to pure paper-white so the eye
+  // reads it as the emitter the shadows obey. Overrides all shading above.
+  if(isEmitter > 0.5){ c = 1.0; }
 
   c = clamp(c, ${ART.INK_GUARD.toFixed(3)}, ${ART.PAPER_GUARD.toFixed(3)});
   // ALPHA channel is the privileged-black mask: positive => figure (post inks it

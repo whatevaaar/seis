@@ -178,16 +178,18 @@ fn fs(i:VsOut)->@location(0) vec4<f32>{
 
   bw = clamp(bw, INK_GUARD, PAPER_G);
 
-  // ---- WHITE LIGHT-SHAFT: one hard screen-space wedge of light cutting down the
-  //      frame, aligned to the raking key (upper-left -> lower-right diagonal). It
-  //      is ADDITIVE and only lifts non-ink pixels, so it reads as a shaft of paper
-  //      light giving the frame a focal spine and justifying the white blow-out. It
-  //      is strongest in the upper band (the "source") and fades downward. ----
-  // signed distance from the shaft's center axis (a diagonal raking line).
-  let axis = (i.uv.x - 0.5) + (i.uv.y - 0.18)*0.42;   // diagonal, source near top
-  let band = 1.0 - smoothstep(0.0, SHAFT_W, abs(axis));
-  let fallV = 1.0 - smoothstep(0.08, 0.95, i.uv.y);   // brightest near the top source
-  let shaft = band * fallV * SHAFT_I;
+  // ---- WHITE LIGHT-SHAFT: a radial glow emanating from the MOTIVATED KEY SOURCE.
+  //      The visible fixture sits down-alley at the vanishing point (roughly screen
+  //      center), so the shaft now RADIATES from that point instead of a detached
+  //      upper-left diagonal — reinforcing the causality "the light is THERE". It is
+  //      ADDITIVE and only lifts non-ink pixels, so it reads as glare blooming off
+  //      the source without washing the ink lines, pools or figure. ----
+  // The source projects near screen center (centered far-end fixture). Glare falls
+  // off radially from it; strongest at the source, fading outward.
+  let src2 = vec2<f32>(0.5, 0.46);                    // on-screen position of the key fixture
+  let dShaft = distance(i.uv, src2);
+  let band = 1.0 - smoothstep(0.0, SHAFT_W*2.2, dShaft);
+  let shaft = band * SHAFT_I;
   // only lift pixels that are already paper-ish (don't wash ink lines / pools / figure)
   bw = clamp(bw + shaft * smoothstep(0.45, 0.9, bw) * (1.0 - figMask), 0.0, 1.0);
 

@@ -107,19 +107,35 @@ export const ART = {
   BLOOD_FLOOR   : 0.03,   // clamp so detected blood never crushes fully to black
 
   // =========================================================================
-  // LIGHTING ENGINE (P0 — CHIAROSCURO). SDF ray-marched hard raking key light.
-  // The world shader builds an SDF of the alley (planes + a few boxes + El Traje
-  // as a dynamic box) and marches from each shaded point toward the key light.
+  // LIGHTING ENGINE (P0 — CHIAROSCURO). SDF ray-marched hard MOTIVATED key light.
+  // The light is now a REAL POSITIONED SOURCE: a bright blown-white emitter hung
+  // LOW at the FAR END of the corridor (an end-of-alley doorway/window glare — see
+  // the visible fixture built in src/main.js, matId 6). Each shaded ENVIRONMENT
+  // point marches a ray toward the light's actual POSITION through an SDF of the
+  // alley (cover boxes + El Traje as a dynamic box). Because every caster shadows
+  // AWAY FROM THE ONE SOURCE, the shadows now RADIATE coherently from the visible
+  // light instead of reading as arbitrary parallel streaks: pillars, cover and El
+  // Traje all throw their shadow back toward the camera (the light is down-alley).
+  // The source sits LOW (small KEY_POS_Y) so the shadows stay LONG and raking.
   // A blocked ray => the point is in cast shadow; shadowed + deep/occluded points
   // are ALLOWED to dip env luminance below ENV_FLOOR into authored BLACK pools.
   // The IRONCLAD rule holds structurally: shadow-black lives ONLY in the env
   // register (figMask=0); El Traje's white outline shell always rings his black.
   // =========================================================================
-  KEY_DIR_X     : -0.42,  // key light DIRECTION (points FROM light TO scene). Low & raking:
-  KEY_DIR_Y     : -0.62,  //   small |y| => low angle => LONG shadows down the corridor.
-  KEY_DIR_Z     :  0.66,  //   +z rakes down-alley (toward El Traje / far end).
-  SHADOW_STEPS  : 28,     // ray-march iterations toward the key (bounded = cheap).
-  SHADOW_MAXDIST: 48.0,   // max march distance (world units) before we call it "lit".
+  // THE MOTIVATED KEY: a positioned point/spot. Shadows march toward THIS point,
+  // so they demonstrably radiate from the visible far-end fixture.
+  KEY_POS_X     :  0.0,   // far-end fixture, centered on the alley spine.
+  KEY_POS_Y     :  2.4,   // LOW (chest/door height) => long raking shadows toward camera.
+  KEY_POS_Z     : 57.5,   // far end of the corridor (back wall ~z=60) — the source.
+  // Legacy DIRECTION knobs: kept so the shadow-MAP matrix + figure diffuse have a
+  // sane global key direction. Derived to POINT FROM the far fixture back toward
+  // the alley body (normalize(sceneCenter - KEY_POS)) so the shadow map AGREES with
+  // the positioned SDF key instead of fighting it. (FROM light TO scene.)
+  KEY_DIR_X     :  0.0,   // centered: no lateral bias.
+  KEY_DIR_Y     : -0.34,  //   small |y| => low angle => LONG shadows.
+  KEY_DIR_Z     : -0.94,  //   -z: light is down-alley, so it rakes back toward spawn.
+  SHADOW_STEPS  : 40,     // ray-march iterations toward the key (bounded = cheap).
+  SHADOW_MAXDIST: 64.0,   // max march distance (world units) — spans the whole corridor to the far key.
   SHADOW_EPS    : 0.035,  // SDF hit epsilon (crisp hard edge, ~comic).
   SHADOW_K      : 22.0,   // soft-shadow sharpness (HIGH = tiny ~1px penumbra, crisp).
   SHADOW_BIAS   : 0.06,   // start the march this far off the surface (self-shadow guard).
