@@ -73,6 +73,22 @@ export const T = {
   AI_LEAN_DIST      : 0.65,   // how far it leans out of cover to expose (world units)
   TRAJE_START_Z     : 34.0,   // where El Traje begins the encounter (down the alley)
   BLOOD_PER_HIT_TRAJE : 16,
+
+  /* --- SHADOW = STEALTH (exposure mechanic, layered ON TOP of the base AI) ---
+     Being in shadow hides you; being in light exposes you. Each frame we read
+     litLevel() at the player's chest (0=hidden, 1=fully lit) and at El Traje's
+     chest, and use those exposures to modulate detection + effective accuracy.
+     These are the TUNABLE knobs — they NEVER touch the base AI_* timing above
+     (AI_PEEK_TIME / AI_REACTION / AI_AGGRO_*), only scale the shadow modifier. */
+  STEALTH_CHEST_Y        : 1.40,  // player chest sample height for exposure (y world units)
+  STEALTH_ACCURACY_MIN   : 0.22,  // El Traje's accuracy MULTIPLIER floor vs a fully-hidden player
+                                   // (shadow cuts his hit chance toward this, never to 0 — still a threat).
+  STEALTH_DETECT_MIN     : 0.30,  // acquisition-chance floor vs a fully-hidden player: even hidden, he
+                                   // sometimes still acquires & fires (shadow is cover, not invisibility).
+  STEALTH_EXPOSE_GAMMA   : 1.6,   // >1 => you must be WELL into the light before you're fully exposed
+                                   // (a toe in the shadow already helps). Shapes the hide curve.
+  // (El Traje's OWN visual stealth tells — rim/cast-shadow dimming floors — live in
+  //  the ART block below, since they're consumed by the world/outline SHADERS.)
 };
 
 /* ---------------------------------------------------------------------------
@@ -93,6 +109,11 @@ export const ART = {
   PAPER_GUARD   : 0.985,  // tiny guard on the bright end (keeps a sliver of paper alive)
   RIM_STRENGTH  : 0.95,   // white rim/outline strength where figure meets dark (fig-ground)
   RIM_POWER     : 3.0,    // rim falloff exponent (higher = thinner rim)
+  // --- SHADOW = STEALTH visual tells (consumed by world.js / trajeOutline.js) ---
+  // When El Traje is in shadow his body-rim dims so he's harder to pre-spot — but
+  // NEVER to zero (the outline shell always carries a paper-white silhouette above
+  // the ink threshold, so the enemy is never lost — IRONCLAD).
+  STEALTH_ENEMY_RIM_MIN : 0.55,  // El Traje body-rim strength multiplier floor when he's fully in shadow (>0 always).
   // --- post-process (fullscreen ink pass) ---
   INK_THRESHOLD : 0.50,   // luminance split: above -> white paper, below -> black ink
   INK_BAND_WIDTH: 0.030,  // half-width of the halftone-dithered transition band around T (NARROW)

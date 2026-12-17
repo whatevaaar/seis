@@ -43,6 +43,8 @@ const hitEl=document.getElementById("hit");
 const dmgDirEl=document.getElementById("dmgdir");
 const msgEl=document.getElementById("msg");
 const dbgEl=document.getElementById("dbg");
+const stenEl=document.getElementById("sten");   // SHADOW=STEALTH edge vignette cue
+const stlblEl=document.getElementById("stlbl"); // SHADOW=STEALTH state badge (OCULTO/EXPUESTO)
 
 /* ---------------------------------------------------------------------------
    DEBUG OVERLAY state (toggle with the backtick key `). DOM/2D text so it is
@@ -62,7 +64,7 @@ const dbg={
 };
 // preallocated line array (reused every frame; .join avoids concatenation churn
 // being visible, and we only run this when the overlay is ON)
-const _dbgLines=new Array(18).fill("");
+const _dbgLines=new Array(21).fill("");
 function f(n,d=2){return (n>=0?" ":"")+n.toFixed(d);}
 function updateDebugOverlay(){
   if(!dbg.on)return;
@@ -86,6 +88,11 @@ function updateDebugOverlay(){
   _dbgLines[15]="canSee="+(traje.canSee?"YES":"no ")+"   AGGRESSIVE="+(traje.aggressive?"*** YES ***":"no");
   _dbgLines[16]="peekT   "+f(traje.peekTimer,2)+"  lean="+f(traje.lean,2)+"  dir="+(traje.leanDir>0?"+":"-");
   _dbgLines[17]="cooldn  "+f(traje.cooldown,2)+"  fireT="+f(traje.fireTimer,2)+"  pos "+f(traje.x,1)+" "+f(traje.z,1);
+  // ---- SHADOW = STEALTH live state (verify exposure drives detection/accuracy) ----
+  _dbgLines[18]="-- STEALTH -------------";
+  _dbgLines[19]="pl expo "+f(player.exposure,2)+"  -> accMult "+f(accuracyMultForExposure(player.exposure),2)
+                +"  acqCh "+f(acquireChanceForExposure(player.exposure),2);
+  _dbgLines[20]="tj expo "+f(traje.exposure,2)+"  acquired="+(traje.acquired?"YES":"no ")+"  det="+traje.state;
   dbgEl.textContent=_dbgLines.join("\n");
 }
 
@@ -342,6 +349,8 @@ const traje={
   dstX:0, dstZ:0,        // reposition target
   deathT:0,              // death animation timer (silhouette drops)
   flinch:0,              // 0..1 hit-flinch amount (staggers the silhouette back; decays)
+  exposure:1,            // SHADOW=STEALTH: litLevel at HIS chest (0=he's hidden in shadow, 1=lit/readable)
+  acquired:false,        // did his acquisition roll succeed vs the player's exposure this peek?
 };
 // its hit box (mutated in place every frame; never reallocated)
 const trajeCol={min:[0,0,0],max:[0,0,0],mat:4,blood:true,isTraje:true};
@@ -451,6 +460,28 @@ function litLevel(wx,wy,wz){
 if(typeof window!=="undefined"){ window.litLevel=litLevel; }
 
 /* ===========================================================================
+   SHADOW = STEALTH — exposure helpers (built ON TOP of litLevel()).
+   `exposure(x,y,z)` = how LIT/visible a point is, shaped by STEALTH_EXPOSE_GAMMA
+   (gamma>1 means a toe in the shadow already helps; you must be well into the
+   light to read as fully exposed). 0 = hidden in a black pool, 1 = fully lit.
+   Zero per-frame allocation: pure math over the no-alloc litLevel().
+   =========================================================================== */
+function exposureAt(wx,wy,wz){
+  const lit=litLevel(wx,wy,wz);               // 0..1 raw from the shared rig/SDF
+  return Math.pow(lit, T.STEALTH_EXPOSE_GAMMA); // shaped exposure
+}
+// Map player exposure -> El Traje's ACCURACY multiplier: full in light = 1.0,
+// full in shadow = STEALTH_ACCURACY_MIN (never 0 — shadow helps, not invincible).
+function accuracyMultForExposure(exp){
+  return T.STEALTH_ACCURACY_MIN + (1-T.STEALTH_ACCURACY_MIN)*exp;
+}
+// Map player exposure -> acquisition chance (chance El Traje LOCKS ON this peek):
+// full in light = 1.0 (always acquires), full in shadow = STEALTH_DETECT_MIN.
+function acquireChanceForExposure(exp){
+  return T.STEALTH_DETECT_MIN + (1-T.STEALTH_DETECT_MIN)*exp;
+}
+
+/* ===========================================================================
    EL TRAJE — runtime AI (FSM + line-of-sight + hitscan fire at the player).
 
    FSM:  stalk (hidden, break LOS)  ->  peek (lean out, expose, then fire)
@@ -505,6 +536,10 @@ function pickCover(curIdx){
 // 1 HP, red flash + camera hit-react. Always spit a muzzle spark off the Traje.
 function trajeFire(){
   let acc=T.AI_ACCURACY + (traje.aggressive?T.AI_AGGRO_ACC_BONUS:0);
+  // SHADOW=STEALTH: a player standing in a black pool is a harder target — scale
+  // the base accuracy by the exposure multiplier (full light = x1, full shadow =
+  // x STEALTH_ACCURACY_MIN, never 0). Stepping into light to shoot is a real risk.
+  acc*=accuracyMultForExposure(player.exposure);
   // muzzle spark at the leaned-out chest so the shot reads
   const mx=traje.x+traje.leanDir*T.AI_LEAN_DIST*traje.lean, my=TRAJE_EYE_Y, mz=traje.z;
   for(let i=0;i<4;i++){
@@ -523,6 +558,15 @@ function updateTraje(dt){
   }
   // hit-flinch decays (drives the visible stagger baked below)
   if(traje.flinch>0)traje.flinch=Math.max(0,traje.flinch-dt/T.TRAJE_FLINCH_TIME);
+  // ---- SHADOW = STEALTH: per-frame exposure for BOTH sides (0=hidden,1=lit) ----
+  // Player exposure (at chest) drives how well El Traje can acquire + hit you.
+  player.exposure = exposureAt(player.pos[0], T.STEALTH_CHEST_Y, player.pos[2]);
+  // El Traje's OWN exposure (at his leaned chest) drives his stealth tells (rim/
+  // cast-shadow dimming) — computed from the SAME lit rig so it mirrors the screen.
+  {
+    const _lo=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+    traje.exposure = exposureAt(traje.x+_lo, TRAJE_EYE_Y, traje.z);
+  }
   // ---- the HEART: reload-punish trigger. One boolean. ----
   traje.aggressive = (gun.reloading || gun.loaded===0);
 
@@ -545,6 +589,14 @@ function updateTraje(dt){
       else { enterReposition(); return; }
       traje.state="peek"; traje.stateT=0;
       traje.peekTimer=T.AI_PEEK_TIME*(traje.aggressive?T.AI_AGGRO_PEEK_LONGER:1);
+      // SHADOW=STEALTH acquisition roll (layered on top of the UNCHANGED peek
+      // TIMING): a player in shadow is often NOT locked on this peek (so he can
+      // reload in the dark safely); a lit player is reliably acquired. Aggressive
+      // (you're reloading/empty) lifts the floor so he still presses your worst
+      // moment — but stepping fully into light is always the clean acquire.
+      let acq=acquireChanceForExposure(player.exposure);
+      if(traje.aggressive) acq=Math.min(1, acq+0.25);   // presses harder, but shadow still helps
+      traje.acquired = (Math.random() < acq);
     }
   } else if(traje.state==="peek"){
     // lean OUT over AI_PEEK_LEAN (the telegraph), hold exposed, then tuck back.
@@ -556,7 +608,10 @@ function updateTraje(dt){
     // reaction gate: must be exposed a beat before it can fire (readable tell).
     const react=T.AI_REACTION*(traje.aggressive?T.AI_AGGRO_REACT_MULT:1);
     const exposed=traje.lean>0.6;
-    if(exposed && traje.canSee && traje.stateT>=T.AI_PEEK_LEAN+react && traje.fireTimer<=0){
+    // SHADOW=STEALTH: he only fires if he ACQUIRED you this peek (shadow can make
+    // him whiff the lock entirely). The react/peek TIMING is untouched — detection
+    // is the only thing layered on top.
+    if(exposed && traje.canSee && traje.acquired && traje.stateT>=T.AI_PEEK_LEAN+react && traje.fireTimer<=0){
       trajeFire();
       traje.fireTimer=T.AI_FIRE_COOLDOWN;
     }
@@ -956,6 +1011,7 @@ const player={
   hp:T.PLAYER_HP,
   dead:false,
   hitReact:0,     // camera hit-react kick (decays), set when the Traje tags you
+  exposure:1,     // SHADOW=STEALTH: litLevel at chest (0=hidden in shadow, 1=fully lit/exposed)
 };
 const cam={
   eye:V3(), fwd:V3(0,0,-1), right:V3(1,0,0), up:V3(0,1,0),
@@ -1449,8 +1505,11 @@ function render(dt){
   sceneData[32]=lightDir[0];sceneData[33]=lightDir[1];sceneData[34]=lightDir[2];sceneData[35]=0;
   sceneData[36]=cam.eye[0];sceneData[37]=cam.eye[1];sceneData[38]=cam.eye[2];sceneData[39]=0;
   // params.z = El Traje outline-shell normal push (world units). The world shader
-  // ignores params.z, so this only affects the figure's inverted-hull outline.
-  sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=0.045;sceneData[43]=0;
+  // ignores params.z for the body, so it only affects the figure's inverted-hull outline.
+  // params.w = El Traje EXPOSURE (SHADOW=STEALTH): 0 he's in shadow (dim his rim/
+  // cast-shadow tell, floored so the enemy is NEVER lost), 1 fully lit/readable.
+  sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=0.045;
+  sceneData[43]=traje.alive?traje.exposure:1.0;
   // traje dynamic SDF: current leaned world x/z (feet y=0), top height, alive flag.
   // Lets the world-shader ray-march produce El Traje's REAL cast shadow on the floor.
   const _leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
@@ -1668,7 +1727,34 @@ function updateHUD(dt){
   if(msgHold>0){msgHold-=dt;}
   else if(msgFade>0){msgFade=Math.max(0,msgFade-dt*2);}
   msgEl.style.opacity=msgFade;
+  updateStealthCue(dt);
   updateReloadHUD();
+}
+
+/* ---------------------------------------------------------------------------
+   SHADOW = STEALTH — the player's OWN exposure feedback (the user's complaint
+   was "my visibility is the same in or out of shadow"). We read player.exposure
+   (0=hidden, 1=exposed) and give a noir cue: a darkening edge vignette + a small
+   Spanish badge that reads OCULTO (hidden) / EN SOMBRA (partial) / EXPUESTO (lit).
+   Smoothed so it doesn't flicker on tiny exposure jitter. DOM writes only (cheap).
+   ------------------------------------------------------------------------ */
+let _stenSmooth=1;              // smoothed exposure for the cue (eases, no flicker)
+function updateStealthCue(dt){
+  // hide the cue entirely on the menu / death screen (no gameplay stealth then)
+  if(!pointerLocked || player.dead){ stenEl.style.opacity=0; stlblEl.style.opacity=0; return; }
+  const exp=player.exposure;                       // 0 hidden .. 1 exposed (already shaped)
+  _stenSmooth+=(exp-_stenSmooth)*Math.min(1,8*dt); // ease toward current exposure
+  const hidden=1-_stenSmooth;                      // 0 exposed .. 1 hidden
+  // EDGE VIGNETTE: darkens the frame as you tuck into shadow (feel of being unseen).
+  stenEl.style.opacity=(hidden*0.9).toFixed(3);
+  // STATE BADGE: three readable noir states. Color stays restrained (no garish green).
+  if(_stenSmooth<0.33){ stlblEl.textContent="OCULTO";    stlblEl.style.color="#8fb0c8"; }
+  else if(_stenSmooth<0.70){ stlblEl.textContent="EN SOMBRA"; stlblEl.style.color="#b9b9b9"; }
+  else { stlblEl.textContent="EXPUESTO"; stlblEl.style.color="#d4111a"; }   // exposed = danger red
+  // badge is faintest when fully exposed-and-safe-looking; a touch brighter in shadow
+  // or when the danger (EXPUESTO) state is active, so the player clocks the change.
+  const danger=_stenSmooth>0.70?0.9:0.0;
+  stlblEl.style.opacity=Math.max(hidden*0.85, danger).toFixed(3);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1715,6 +1801,9 @@ window.__peek = function(){
     trajeX:+traje.x.toFixed(2), trajeZ:+traje.z.toFixed(2),
     trajeAlive:traje.alive, trajeState:traje.state,
     trajeLean:+traje.lean.toFixed(2), trajeCanSee:traje.canSee,
+    // SHADOW=STEALTH live values (for console/test verification of the mechanic)
+    playerExposure:+player.exposure.toFixed(3), trajeExposure:+traje.exposure.toFixed(3),
+    trajeAcquired:traje.acquired,
   };
 };
 window.__noir_dbg = {

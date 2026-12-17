@@ -222,9 +222,15 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
   var c: f32;
   var allowBlack = 0.0;   // >0 => this ENV pixel may dip below ENV_FLOOR (authored pool)
   if(isFigure > 0.5){
-    // FIGURE: unchanged privileged solid-black ink + white rim.
+    // FIGURE: privileged solid-black ink + white rim. SHADOW=STEALTH: El Traje's
+    // body rim DIMS when he's in shadow (params.w=exposure) so he's harder to
+    // pre-spot — but floored at STEALTH_ENEMY_RIM_MIN so it NEVER vanishes (the
+    // outline shell carries the ironclad silhouette regardless; this is the softer
+    // body-edge tell on top). rimMult in [floor .. 1].
+    let exp = clamp(S.params.w, 0.0, 1.0);
+    let rimMult = ${ART.STEALTH_ENEMY_RIM_MIN.toFixed(3)} + (1.0-${ART.STEALTH_ENEMY_RIM_MIN.toFixed(3)})*exp;
     var lit = amb + ndl*hardShadow*1.25;
-    let rimWhite = rim*${ART.RIM_STRENGTH.toFixed(3)}*1.29;
+    let rimWhite = rim*${ART.RIM_STRENGTH.toFixed(3)}*1.29*rimMult;
     c = alb*lit + rimWhite;
     c = clamp(c,0.0,1.0);
     c = smoothstep(${ART.BLACK_POINT.toFixed(3)}, ${ART.WHITE_POINT.toFixed(3)}, c);
