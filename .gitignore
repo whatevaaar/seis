@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+.capture/node_modules/
+
+# Capture harness local package files (tool itself is tracked; its deps are not)
+.capture/package.json
+.capture/package-lock.json
+
+# Generated capture artifacts
+shots/*.png
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*~
+*.swp
+.idea/
+.vscode/

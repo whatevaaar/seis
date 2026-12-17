@@ -1,0 +1,2447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>SEIS — el callejón</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;
+    font-family:"Courier New",monospace;color:#cfcfcf;-webkit-user-select:none;user-select:none;}
+  #c{display:block;width:100vw;height:100vh;}
+  /* ---- HUD (DOM overlay, intentionally minimal) ---- */
+  #hud{position:fixed;inset:0;pointer-events:none;}
+  #cyl{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);
+    display:flex;gap:10px;align-items:center;}
+  .ch{width:16px;height:16px;border:2px solid #777;border-radius:50%;
+    box-shadow:0 0 0 1px #000;}
+  .ch.l{background:#e8e8e8;border-color:#fff;}       /* loaded  */
+  .ch.e{background:transparent;border-color:#555;}   /* empty   */
+  .ch.active{box-shadow:0 0 10px 2px #d4111a,0 0 0 1px #000;border-color:#d4111a;}
+  /* crosshair */
+  #xh{position:fixed;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;
+    background:#eee;border-radius:50%;box-shadow:0 0 3px #000;}
+  #xh.recoil{opacity:.35;}
+  /* reload timing bar */
+  #rl{position:fixed;left:50%;bottom:62px;transform:translateX(-50%);
+    width:260px;height:10px;display:none;}
+  #rl .track{position:absolute;inset:0;background:rgba(255,255,255,.08);
+    border:1px solid #666;}
+  #rl .sweet{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.28);}
+  #rl .mk{position:absolute;top:-3px;width:2px;height:16px;background:#d4111a;
+    box-shadow:0 0 6px #d4111a;}
+  #hit{position:fixed;inset:0;background:radial-gradient(ellipse at center,
+    transparent 55%,rgba(170,0,0,.0) 100%);opacity:0;}
+  /* directional damage indicator: a red arc that rotates to point at the shooter.
+     centered on the crosshair; the .arc child draws a blurred blood-red wedge
+     "above" center, and the parent's rotation aims it toward the incoming shot. */
+  #dmgdir{position:fixed;left:50%;top:50%;width:0;height:0;opacity:0;
+    transform:translate(-50%,-50%) rotate(0deg);}
+  #dmgdir .arc{position:absolute;left:-150px;top:-230px;width:300px;height:170px;
+    border-radius:50% 50% 0 0 / 100% 100% 0 0;
+    background:radial-gradient(ellipse 150px 170px at 50% 100%,
+      rgba(220,10,20,.92) 0%,rgba(200,0,0,.55) 42%,rgba(170,0,0,0) 72%);
+    filter:blur(2px);}
+  #msg{position:fixed;left:0;right:0;top:46%;text-align:center;
+    font-size:30px;letter-spacing:.35em;color:#ddd;text-shadow:0 2px 8px #000;
+    opacity:0;transition:opacity .25s;}
+  #tip{position:fixed;left:14px;bottom:12px;font-size:12px;color:#8a8a8a;
+    line-height:1.5;text-shadow:0 1px 2px #000;white-space:pre;}
+  #start{position:fixed;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;background:#000;cursor:pointer;z-index:5;}
+  #start h1{font-size:64px;letter-spacing:.5em;margin:0 0 6px;color:#f0f0f0;}
+  #start .r{color:#d4111a;}
+  #start p{color:#9a9a9a;max-width:520px;text-align:center;line-height:1.7;font-size:14px;}
+  #start .go{margin-top:22px;border:1px solid #888;padding:12px 26px;letter-spacing:.3em;color:#eee;}
+  #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+    background:#000;color:#d4111a;text-align:center;padding:40px;z-index:9;font-size:16px;line-height:1.6;}
+  /* ---- DEBUG OVERLAY (DOM/2D so it reads even if the 3D is black). Toggle: ` ---- */
+  #dbg{position:fixed;left:10px;top:10px;z-index:8;display:none;
+    font-family:"Courier New",monospace;font-size:12px;line-height:1.45;
+    color:#8cff8c;background:rgba(0,0,0,.72);border:1px solid #2f6f2f;
+    padding:8px 10px;white-space:pre;pointer-events:none;text-shadow:0 1px 2px #000;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="xh"></div>
+  <div id="rl"><div class="track"></div><div class="sweet"></div><div class="mk"></div></div>
+  <div id="cyl"></div>
+  <div id="hit"></div>
+  <div id="dmgdir"><div class="arc"></div></div>
+  <div id="msg"></div>
+  <div id="tip">MOVER  WASD      MIRAR  RATÓN      DISPARAR  CLIC IZQ
+RECARGAR  R  luego CLIC IZQ en el ritmo (encadena 6 perfectos)
+ABORTAR  CLIC DER  cierra el tambor y tira lo cargado
+CORRER  SHIFT     SALTAR  ESPACIO     REINICIAR  ENTER</div>
+</div>
+<div id="start">
+  <h1>SE<span class="r">I</span>S</h1>
+  <p>Seis balas. La sangre es el único color — y se queda.<br>
+     Pesado como el demonio. La recarga es el filo del cuchillo.<br><br>
+     Haz clic para fijar el ratón y entrar al callejón.</p>
+  <div class="go">ENTRAR AL CALLEJÓN</div>
+</div>
+<div id="err"></div>
+<pre id="dbg"></pre>
+
+<script type="module">
+"use strict";
+/* ============================================================================
+   SEIS — Build #1 : GAME-FEEL CORE   (WebGPU, procedural, single file)
+   Weight + recoil + the skill-based active reload.  No enemy AI (static dummy).
+   ========================================================================= */
+
+/* ---------------------------------------------------------------------------
+   TUNING CONSTANTS  — grouped up top so feel is easy to tweak.
+   ------------------------------------------------------------------------ */
+const T = {
+  /* --- movement / weight --- */
+  MOVE_ACCEL        : 64.0,   // ground accel (u/s^2) — how fast you reach speed
+  MOVE_MAX          : 5.2,    // walk top speed (u/s)
+  SPRINT_MAX        : 8.0,    // sprint top speed
+  GROUND_FRICTION   : 10.0,   // deceleration when no input (higher = snappier stop)
+  AIR_ACCEL         : 10.0,   // weak air control (keeps it grounded, not floaty)
+  GRAVITY           : 24.0,   // strong gravity = heavy fall, no moon-jumps
+  JUMP_VEL          : 7.2,
+  EYE_HEIGHT        : 1.68,
+  CROUCH_NONE       : 0,      // (reserved)
+  /* --- camera weight (bob / sway / landing) --- */
+  // HEAVY, not bouncy: low frequency, tiny vertical, a slow lateral weight-sway.
+  // Vertical bob is nearly killed (was 0.055 -> perky Minecraft bounce). The read
+  // of motion comes from a low-freq horizontal sway (shifting weight foot-to-foot)
+  // and the real LANDING impact, not a vertical pogo. TUNABLE in the final pass.
+  BOB_FREQ          : 1.15,   // steps-per-second feel — LOW = heavy, deliberate gait
+  BOB_AMP_V         : 0.008,  // vertical head bob amplitude — nearly flat (was 0.055)
+  BOB_AMP_H         : 0.028,  // horizontal weight-sway amplitude (the main motion read)
+  LOOK_SWAY         : 0.9,    // how much the weapon lags behind look (inertia)
+  LAND_KICK         : 0.22,   // camera dip on landing (the ONE real vertical impact)
+  MOUSE_SENS        : 0.0022,
+  /* --- revolver --- */
+  FIRE_COOLDOWN     : 0.62,   // s between shots — slow, deliberate, un-spammable
+  RECOIL_PITCH      : 0.17,   // radians the camera kicks UP per shot
+  RECOIL_YAW        : 0.028,  // small random horizontal kick
+  RECOIL_RECOVER    : 7.0,    // how fast the camera settles back (lower = heavier)
+  WEAPON_RISE       : 0.13,   // how far the gun model rises on shot (must settle)
+  WEAPON_SETTLE     : 6.0,    // weapon settle speed
+  DAMAGE            : 60,     // per hit (dummy just soaks it, scaffold)
+  BULLET_RANGE      : 120.0,
+  /* --- THE RELOAD (the heart) --- */
+  RL_SWEEP_TIME     : 0.70,   // s for the marker to sweep one chamber's arc
+  RL_SWEET_CENTER   : 0.76,   // sweet-spot center along the sweep (0..1)
+  RL_SWEET_WIDTH    : 0.14,   // half-width of the PERFECT window (0..1 of sweep)
+  RL_TOLERANCE      : 0.30,   // half-width of the "within tolerance" window
+  RL_PERFECT_CHAIN  : 0.085,  // s seat delay on a PERFECT hit (fast flow)
+  RL_SEAT_DELAY     : 0.28,   // s seat delay on a tolerance hit (slower)
+  RL_JAM_PENALTY    : 0.55,   // s lost on a MISS before you may retry the chamber
+  RL_OPEN_TIME      : 0.22,   // s to swing the cylinder out
+  RL_CLOSE_TIME     : 0.18,   // s to snap it shut
+  /* --- blood / world --- */
+  BLOOD_MAX         : 512,    // max persistent decals (ring buffer)
+  BLOOD_PER_HIT_DUMMY : 14,   // splatter count on a dummy/Traje hit
+  BLOOD_PER_HIT_WALL  : 5,
+  SPARK_MAX         : 256,    // transient impact particles
+
+  /* --- EL TRAJE : the one mirror enemy (hitscan, cover, reads your reload) --- */
+  // Combat symmetry: 2-3 hits kill either side.
+  PLAYER_HP         : 3,      // player survives this many Traje hits (2-3)
+  TRAJE_HP          : 3,      // Traje dies to this many player hits (clear 2-3 — TUNABLE)
+  TRAJE_FLINCH_TIME : 0.26,   // s of visible stagger/flinch when El Traje is hit (feedback)
+  TRAJE_DMG         : 1,      // damage El Traje deals per hit (in HP units)
+  // Peek / fire rhythm (ms -> stored in seconds). These own the "human reaction"
+  // feel: how long it exposes before firing, and how long between peeks.
+  AI_PEEK_TIME      : 0.34,   // s the silhouette stays leaned out & vulnerable (the TELL window) ~250-400ms
+  AI_PEEK_LEAN      : 0.14,   // s to lean out (telegraph) before the expose window opens
+  AI_PEEK_COOLDOWN  : 1.6,    // s hidden behind cover between peeks (cautious baseline)
+  AI_REPOSITION_TIME: 0.9,    // s spent moving between cover slots
+  AI_REACTION       : 0.22,   // s after exposing before it can fire (readable reaction delay)
+  AI_FIRE_COOLDOWN  : 0.55,   // s between its shots while exposed
+  AI_ACCURACY       : 0.72,   // base hit chance per shot when it has LOS (0..1)
+  // Reload-punish aggression: the heart. When player is reloading/empty these
+  // multipliers kick in to shrink cooldowns and sharpen accuracy — it GOES for you.
+  AI_AGGRO_PEEK_MULT: 0.35,   // peek cooldown multiplier when aggressive (shorter wait)
+  AI_AGGRO_REACT_MULT:0.5,    // reaction-delay multiplier when aggressive (faster trigger)
+  AI_AGGRO_ACC_BONUS: 0.18,   // added accuracy when punishing your reload
+  AI_AGGRO_PEEK_LONGER:1.5,   // peek-time multiplier when aggressive (exposes longer to press)
+  AI_MOVE_SPEED     : 3.4,    // u/s reposition move speed
+  AI_LEAN_DIST      : 0.65,   // how far it leans out of cover to expose (world units)
+  TRAJE_START_Z     : 34.0,   // where El Traje begins the encounter (down the alley)
+  BLOOD_PER_HIT_TRAJE : 16,
+};
+
+/* ---------------------------------------------------------------------------
+   ART DIRECTION — "PAPEL BLANCO / TINTA NEGRA" (white paper, black ink).
+   The world reads PREDOMINANTLY WHITE (bright paper / overexposed); all form,
+   shade and detail is solid BLACK INK. The image is bimodal and extreme —
+   near-pure white and near-pure black, almost no muddy midtone gray. Blood red
+   is the ONLY color and must survive untouched. These are the knobs the final
+   art-director/tuning pass will adjust. Grouped here on purpose.
+   ------------------------------------------------------------------------ */
+const ART = {
+  // --- tonal model (world fragment shader): invert toward white, go bimodal ---
+  WHITE_POINT   : 0.52,   // scene luminance at/above this blows out to pure white (1.0)
+  BLACK_POINT   : 0.30,   // scene luminance at/below this crushes to solid ink (0.0)
+  AMBIENT       : 0.28,   // paper floor — moderate: lit faces white, away faces fall to ink
+  ENV_FLOOR     : 0.62,   // environment minimum luminance — shaded env faces stop HERE (light gray paper), never crush to black. Form via sobel contour, not black fills.
+  INK_GUARD     : 0.015,  // tiny anti-fully-flat guard (keeps a sliver of ink alive)
+  PAPER_GUARD   : 0.985,  // tiny guard on the bright end (keeps a sliver of paper alive)
+  RIM_STRENGTH  : 0.95,   // white rim/outline strength where figure meets dark (fig-ground)
+  RIM_POWER     : 3.0,    // rim falloff exponent (higher = thinner rim)
+  // --- post-process (fullscreen ink pass) ---
+  INK_THRESHOLD : 0.50,   // luminance split: above -> white paper, below -> black ink
+  INK_BAND_WIDTH: 0.030,  // half-width of the halftone-dithered transition band around T (NARROW)
+  HALFTONE_SCALE: 90.0,   // screen-space dot frequency (dots per ~screen height). chunky print dots
+  GRAIN_AMOUNT  : 0.015,  // film/print grain amplitude (very low). frame-driven, deterministic
+  // --- ink contour (sobel edge pass in post) ---
+  EDGE_STRENGTH : 1.0,    // how strongly contour edges paint solid black ink
+  EDGE_THRESH   : 0.16,   // luminance-gradient magnitude above which a black contour is drawn (lowered: env lum band is compressed to [ENV_FLOOR..1], so seams have gentler gradients)
+  EDGE_SOFT     : 0.10,   // softness of the edge threshold (smoothstep width)
+  // --- blood-preservation (route red AROUND the black/white threshold) ---
+  CHROMA_GATE   : 0.085,  // min (R - max(G,B)) chroma to be treated as BLOOD (kept red)
+  BLOOD_FLOOR   : 0.03,   // clamp so detected blood never crushes fully to black
+};
+
+/* ---------------------------------------------------------------------------
+   tiny math (all scratch-allocated ONCE; reused every frame — no GC churn)
+   ------------------------------------------------------------------------ */
+const V3=(x=0,y=0,z=0)=>new Float32Array([x,y,z]);
+function vcross(o,a,b){const ax=a[0],ay=a[1],az=a[2],bx=b[0],by=b[1],bz=b[2];
+  o[0]=ay*bz-az*by;o[1]=az*bx-ax*bz;o[2]=ax*by-ay*bx;return o;}
+function vnorm(o,a){let l=Math.hypot(a[0],a[1],a[2]);if(l<1e-8)l=1;const i=1/l;
+  o[0]=a[0]*i;o[1]=a[1]*i;o[2]=a[2]*i;return o;}
+function vsub(o,a,b){o[0]=a[0]-b[0];o[1]=a[1]-b[1];o[2]=a[2]-b[2];return o;}
+function m4id(m){m.fill(0);m[0]=m[5]=m[10]=m[15]=1;return m;}
+// COLUMN-MAJOR multiply: o = a*b, with a,b,o all stored column-major (WGSL layout).
+// o[col*4+row] = sum_k a[k*4+row]*b[col*4+k].  (The previous version did a row-major
+// product on column-major data, which silently computed b*a — i.e. view*proj instead
+// of proj*view — collapsing every clip coordinate and producing an all-black frame.)
+function m4mul(o,a,b){
+  for(let col=0;col<4;col++)for(let row=0;row<4;row++){let s=0;
+    for(let k=0;k<4;k++)s+=a[k*4+row]*b[col*4+k];o[col*4+row]=s;}return o;}
+function m4persp(o,fov,asp,n,f){m4id(o);const t=1/Math.tan(fov/2);
+  o[0]=t/asp;o[5]=t;o[10]=f/(n-f);o[11]=-1;o[14]=(n*f)/(n-f);o[15]=0;return o;}
+function m4ortho(o,l,r,b,t,n,f){m4id(o);
+  o[0]=2/(r-l);o[5]=2/(t-b);o[10]=1/(n-f);
+  o[12]=-(r+l)/(r-l);o[13]=-(t+b)/(t-b);o[14]=n/(n-f);return o;}
+function m4look(o,eye,ctr,up){
+  const z=_z,x=_x,y=_y;vsub(z,eye,ctr);vnorm(z,z);
+  vcross(x,up,z);vnorm(x,x);vcross(y,z,x);
+  m4id(o);
+  o[0]=x[0];o[4]=x[1];o[8]=x[2];
+  o[1]=y[0];o[5]=y[1];o[9]=y[2];
+  o[2]=z[0];o[6]=z[1];o[10]=z[2];
+  o[12]=-(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]);
+  o[13]=-(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]);
+  o[14]=-(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]);
+  return o;}
+const _z=V3(),_x=V3(),_y=V3();
+
+/* ---------------------------------------------------------------------------
+   DOM refs
+   ------------------------------------------------------------------------ */
+const cvs=document.getElementById("c");
+const startEl=document.getElementById("start");
+const errEl=document.getElementById("err");
+const cylEl=document.getElementById("cyl");
+const xhEl=document.getElementById("xh");
+const rlEl=document.getElementById("rl");
+const rlSweet=rlEl.querySelector(".sweet");
+const rlMk=rlEl.querySelector(".mk");
+const hitEl=document.getElementById("hit");
+const dmgDirEl=document.getElementById("dmgdir");
+const msgEl=document.getElementById("msg");
+const dbgEl=document.getElementById("dbg");
+
+/* ---------------------------------------------------------------------------
+   DEBUG OVERLAY state (toggle with the backtick key `). DOM/2D text so it is
+   readable even when the 3D world renders black. ZERO per-frame allocation:
+   we reuse one scratch Float32Array of live numbers + one preallocated string
+   buffer array, and only touch the DOM while the overlay is visible.
+   ------------------------------------------------------------------------ */
+const dbg={
+  on:false,
+  frames:0,
+  drawCalls:0,          // draw calls issued in the last frame
+  worldVerts:0,         // vertex count of the main world draw
+  bloodInst:0,
+  sparkInst:0,
+  mainPassRan:0,        // 1 if the main (world) render pass executed this frame
+  cw:0, ch:0,           // canvas pixel size
+};
+// preallocated line array (reused every frame; .join avoids concatenation churn
+// being visible, and we only run this when the overlay is ON)
+const _dbgLines=new Array(18).fill("");
+function f(n,d=2){return (n>=0?" ":"")+n.toFixed(d);}
+function updateDebugOverlay(){
+  if(!dbg.on)return;
+  _dbgLines[0] ="SEIS DEBUG  (` to hide)";
+  _dbgLines[1] ="cam pos   "+f(player.pos[0])+" "+f(player.pos[1])+" "+f(player.pos[2]);
+  _dbgLines[2] ="yaw/pitch "+f(player.yaw,3)+" / "+f(player.pitch,3)+" rad";
+  _dbgLines[3] ="fwd dir   "+f(cam.fwd[0])+" "+f(cam.fwd[1])+" "+f(cam.fwd[2]);
+  _dbgLines[4] ="sun dir   "+f(lightDir[0])+" "+f(lightDir[1])+" "+f(lightDir[2]);
+  _dbgLines[5] ="draws     "+dbg.drawCalls+"   mainPass="+(dbg.mainPassRan?"YES":"NO");
+  _dbgLines[6] ="world v   "+dbg.worldVerts+"  (tris "+((dbg.worldVerts/3)|0)+")";
+  _dbgLines[7] ="blood/spk "+dbg.bloodInst+" / "+dbg.sparkInst+" inst";
+  _dbgLines[8] ="canvas    "+dbg.cw+" x "+dbg.ch;
+  _dbgLines[9] ="light     amb=0.17  shadowFloor=0.015  NdL=max(dot(N,L),0)";
+  _dbgLines[10]="loaded    "+gun.loaded+"/6   rl="+gun.rlPhase;
+  _dbgLines[11]="depthReady="+(depthReady?"1":"0")+"  booted="+(booted?"1":"0");
+  // ---- EL TRAJE live AI state (watch `aggressive` flip when you press R) ----
+  _dbgLines[12]="-- EL TRAJE ------------";
+  _dbgLines[13]="player hp "+player.hp+"/"+T.PLAYER_HP+(player.dead?"  DEAD":"");
+  _dbgLines[14]="traje     "+(traje.alive?("hp "+traje.hp+"/"+T.TRAJE_HP):"DOWN")
+                +"  state="+traje.state;
+  _dbgLines[15]="canSee="+(traje.canSee?"YES":"no ")+"   AGGRESSIVE="+(traje.aggressive?"*** YES ***":"no");
+  _dbgLines[16]="peekT   "+f(traje.peekTimer,2)+"  lean="+f(traje.lean,2)+"  dir="+(traje.leanDir>0?"+":"-");
+  _dbgLines[17]="cooldn  "+f(traje.cooldown,2)+"  fireT="+f(traje.fireTimer,2)+"  pos "+f(traje.x,1)+" "+f(traje.z,1);
+  dbgEl.textContent=_dbgLines.join("\n");
+}
+
+function fail(m){errEl.style.display="flex";errEl.textContent=m;startEl.style.display="none";
+  console.error(m);}
+
+/* build the 6-chamber HUD once */
+const chamberEls=[];
+for(let i=0;i<6;i++){const d=document.createElement("div");d.className="ch";
+  cylEl.appendChild(d);chamberEls.push(d);}
+
+/* ===========================================================================
+   WORLD GEOMETRY (procedural noir alley). Built ONCE into one big vertex buffer.
+   Each vertex: pos(3) normal(3) matId(1) = 7 floats.
+   matId: 0 ground, 1 wall, 2 cover/crate, 3 pillar, 4 dummy-body, 5 dummy-hat.
+   Colliders: axis-aligned boxes for the player capsule + hitscan.
+   =========================================================================== */
+const verts=[];                 // temporary during build only
+const colliders=[];             // {min:[x,y,z], max:[...], mat, blood:bool}
+const dummies=[];               // {min,max, hp}
+function pushQuad(a,b,c,d,nx,ny,nz,mat){
+  // two triangles a,b,c  a,c,d
+  const V=(p)=>verts.push(p[0],p[1],p[2],nx,ny,nz,mat);
+  V(a);V(b);V(c);V(a);V(c);V(d);
+}
+function box(x0,y0,z0,x1,y1,z1,mat,collide=true,blood=true){
+  // 6 faces, outward normals
+  const A=[x0,y0,z0],B=[x1,y0,z0],C=[x1,y0,z1],D=[x0,y0,z1];
+  const E=[x0,y1,z0],F=[x1,y1,z0],G=[x1,y1,z1],H=[x0,y1,z1];
+  pushQuad(E,H,G,F,0,1,0,mat);          // top
+  pushQuad(A,B,C,D,0,-1,0,mat);         // bottom
+  pushQuad(A,E,F,B,0,0,-1,mat);         // -z
+  pushQuad(D,C,G,H,0,0,1,mat);          // +z
+  pushQuad(A,D,H,E,-1,0,0,mat);         // -x
+  pushQuad(B,F,G,C,1,0,0,mat);          // +x
+  if(collide)colliders.push({min:[x0,y0,z0],max:[x1,y1,z1],mat,blood});
+}
+
+/* ---- the alley: a long corridor with walls, a floor, and cover geometry ---- */
+const AW=7.0;         // half-width of alley
+const AL=60.0;        // length (z from -4 .. AL)
+// floor
+box(-AW,-0.2,-4, AW,0, AL, 0, true, true);
+// side walls (tall, hard shadow casters)
+box(-AW-0.6,0,-4, -AW,9, AL, 1, true, true);
+box( AW,0,-4,  AW+0.6,9, AL, 1, true, true);
+// back wall + far wall (close the box)
+box(-AW-0.6,0,-4.6, AW+0.6,9,-4, 1, true, true);
+box(-AW-0.6,0,AL, AW+0.6,9,AL+0.6, 1, true, true);
+// a few ceiling beams for dramatic hard shadow stripes (thin, high). SPARSE: every
+// 12u so they read as clean rhythmic bars, not a busy comb across the ceiling.
+for(let z=4;z<AL;z+=12){ box(-AW,8.2,z, AW,8.6,z+0.5, 1, false, true); }
+
+// ---- COVER: columns / doorframes / crates / overturned tables ----
+// pillars (break LOS down the corridor), alternating sides
+const coverSpots=[
+  // [x, z, type]
+  [-3.2, 8, "pillar"], [ 3.0, 13, "pillar"],
+  [ 1.0, 20, "crate"], [-2.4, 22, "table"],
+  [-4.0, 27, "pillar"], [ 3.4, 30, "crate"],
+  [ 0.4, 36, "table"], [-1.8, 40, "crate"],
+  [ 3.0, 45, "pillar"], [-3.4, 48, "crate"],
+];
+for(const [x,z,ty] of coverSpots){
+  if(ty==="pillar"){
+    box(x-0.45,0,z-0.45, x+0.45,6.5,z+0.45, 3, true, true);         // column
+    box(x-0.7,6.5,z-0.7, x+0.7,7.0,z+0.7, 3, true, true);          // capital
+    box(x-0.7,0,z-0.7, x+0.7,0.35,z+0.7, 3, true, true);          // base
+  } else if(ty==="crate"){
+    const h=1.1+((x*z)%5)*0.08;
+    box(x-0.65,0,z-0.65, x+0.65,h,z+0.65, 2, true, true);
+    // a smaller stacked crate for silhouette interest
+    box(x-0.35,h,z-0.1, x+0.45,h+0.75,z+0.55, 2, true, true);
+  } else { // overturned table
+    box(x-1.0,0,z-0.15, x+1.0,1.25,z+0.15, 2, true, true);          // table top on edge
+    box(x-0.95,0,z-0.12, x-0.75,0.5,z+0.4, 2, true, true);          // leg
+    box(x+0.75,0,z-0.12, x+0.95,0.5,z+0.4, 2, true, true);          // leg
+  }
+}
+
+/* ---- NOIR SET-DRESSING (SIMPLIFIED for MOTION LEGIBILITY): the previous pass
+   packed the midground with window frames, drainpipes, fire-escape rails, signs and
+   moldings — in stills it read as "detail", but in motion it was clutter that buried
+   the gun and the enemy. We now favour a FEW BOLD Sin-City masses + clean contours:
+   one crisp baseboard + one crown line per wall (the long horizontal ink that gives
+   the corridor depth), a sparse set of tall doorway-recesses as rhythm, and the hard
+   white skylight band overhead. Everything else that competed is removed. All of this
+   is DECORATION only (collide=false) — it never changes movement / LOS / feel.
+   ------------------------------------------------------------------------ */
+// ONE baseboard + ONE crown line per wall — the long horizontal ink lines that give
+// the alley clean perspective depth without crowding the eye-level band.
+for(const sx of [-1,1]){
+  const wx = sx>0 ? AW : -AW;              // inner wall face
+  box(wx-sx*0.12,0.0,-4,  wx, 0.30, AL, 1, false, true);   // baseboard (floor line)
+  box(wx-sx*0.12,7.7,-4,  wx, 8.0, AL, 1, false, true);    // crown (ceiling line)
+}
+// sparse TALL DOORWAY RECESSES set into the walls — big simple dark rectangles that
+// give the corridor rhythm & depth cues (where am I) without fine mullion clutter.
+for(let z=10; z<AL-6; z+=16){
+  for(const sx of [-1,1]){
+    const wx = sx>0 ? AW : -AW;
+    box(wx-sx*0.10, 0.0, z-0.9, wx, 4.4, z+0.9, 1, false, true);   // one bold door shape
+  }
+}
+// HARD WHITE SKYLIGHT strip down the ceiling center — a bright paper light source &
+// clean navigational "spine" overhead. Kept: it reads as a calm bright band, not clutter.
+for(let z=0; z<AL; z+=5){ box(-1.4,8.55,z+0.4, 1.4,8.7,z+3.2, 3, false, true); }
+// a FEW bold debris chunks near cover (one simple mass each — no fiddly slivers).
+const debrisSpots=[[-3.0,25],[2.8,33],[-1.2,41]];
+for(const [dx,dz] of debrisSpots){
+  const h=0.45+((dx*7+dz)%3)*0.14;
+  box(dx-0.45,0,dz-0.35, dx+0.4,h,dz+0.4, 2, false, true);          // one clean chunk
+}
+
+/* ---- the DUMMY: hatted noir silhouette placeholder for "El Traje" ---- */
+function makeDummy(x,z){
+  const y0=0;
+  const b0=[x-0.30,y0,z-0.18], b1=[x+0.30,1.05,z+0.18];      // legs block
+  box(b0[0],b0[1],b0[2], b1[0],b1[1],b1[2], 4, false, true); // legs
+  box(x-0.38,1.05,z-0.22, x+0.38,2.00,z+0.22, 4, false, true);// torso (coat)
+  box(x-0.33,2.00,z-0.33, x+0.33,2.00,z+0.33, 4, false, true);// shoulders (flat-ish)
+  box(x-0.16,2.02,z-0.16, x+0.16,2.42,z+0.16, 4, false, true);// head/neck
+  // hat: brim + crown (the instantly-readable signature)
+  box(x-0.40,2.42,z-0.40, x+0.40,2.50,z+0.40, 5, false, true);// brim
+  box(x-0.22,2.50,z-0.22, x+0.22,2.78,z+0.22, 5, false, true);// crown
+  // one big collider box covering the whole dummy for hitscan + player block
+  const d={min:[x-0.42,0,z-0.42],max:[x+0.42,2.78,z+0.42],mat:4,blood:true,hp:240};
+  colliders.push(d);dummies.push(d);
+}
+// NOTE: static dummies removed in Build #2 — replaced by the one DYNAMIC "El Traje"
+// enemy below (its silhouette mesh lives in its own moving vertex buffer so it can
+// lean out of cover and reposition). makeDummy() is kept for reference / future use.
+void makeDummy;
+
+const worldVerts=new Float32Array(verts);
+const worldVertCount=worldVerts.length/7;
+
+/* ===========================================================================
+   EL TRAJE — the one mirror enemy. Its hatted silhouette mesh is built ONCE in
+   LOCAL space (centered on x/z origin, feet at y=0). Each frame we bake its
+   current world translation into a preallocated dynamic vertex buffer (same
+   7-float layout + materials 4/5 as the static dummies) so it can lean out of
+   cover and reposition. Zero per-frame allocation: all scratch is preallocated.
+   =========================================================================== */
+const trajeLocal=[];   // flat [x,y,z,nx,ny,nz,mat, ...] local-space verts (built once)
+function tPushQuad(a,b,c,d,nx,ny,nz,mat){
+  const V=(p)=>trajeLocal.push(p[0],p[1],p[2],nx,ny,nz,mat);
+  V(a);V(b);V(c);V(a);V(c);V(d);
+}
+function tBox(x0,y0,z0,x1,y1,z1,mat){
+  const A=[x0,y0,z0],B=[x1,y0,z0],C=[x1,y0,z1],D=[x0,y0,z1];
+  const E=[x0,y1,z0],F=[x1,y1,z0],G=[x1,y1,z1],H=[x0,y1,z1];
+  tPushQuad(E,H,G,F,0,1,0,mat); tPushQuad(A,B,C,D,0,-1,0,mat);
+  tPushQuad(A,E,F,B,0,0,-1,mat);tPushQuad(D,C,G,H,0,0,1,mat);
+  tPushQuad(A,D,H,E,-1,0,0,mat);tPushQuad(B,F,G,C,1,0,0,mat);
+}
+// NOIR FIGURE silhouette (not a stack of cubes). Built from many thin tapered
+// slabs so, as a black-ink figure against white paper, it reads instantly as a
+// man in a long coat and a brimmed hat: narrow tapered legs, a coat that FLARES
+// out below the waist, a tapered torso, set-back shoulders, a thin neck, and the
+// signature wide hat brim + crown. Fine vertical slabs chamfer the box feel.
+// A thin tapered helper: stacks short slabs whose half-width lerps top->bottom,
+// giving a chamfered / tapered silhouette instead of one hard orthogonal box.
+function tTaper(x,z,y0,y1,w0,w1,d0,d1,mat,steps){
+  for(let s=0;s<steps;s++){
+    const t0=s/steps, t1=(s+1)/steps;
+    const yy0=y0+(y1-y0)*t0, yy1=y0+(y1-y0)*t1;
+    const ww=w0+(w1-w0)*((t0+t1)*0.5), dd=d0+(d1-d0)*((t0+t1)*0.5);
+    tBox(x-ww,yy0,z-dd, x+ww,yy1,z+dd, mat);
+  }
+}
+// --- legs: two narrow tapered columns (reads as stance, not a block) ---
+tTaper(-0.13,0, 0   ,1.02, 0.10,0.13, 0.12,0.14, 4, 4);   // left leg
+tTaper( 0.13,0, 0   ,1.02, 0.10,0.13, 0.12,0.14, 4, 4);   // right leg
+// --- the COAT: flares wide at the hem (0.46) and tapers to the waist (0.30) ---
+tTaper(0,0, 0.78,1.30, 0.46,0.34, 0.26,0.22, 4, 5);        // coat skirt (flare)
+// --- torso: tapers upward toward the chest ---
+tTaper(0,0, 1.30,1.98, 0.32,0.26, 0.21,0.17, 4, 5);        // coat body
+// --- shoulders: a wider, flatter slab set slightly back (the coat's shoulders) ---
+tBox(-0.34,1.92,-0.19, 0.34,2.06, 0.19, 4);                 // shoulder line (wide)
+tBox(-0.30,2.06,-0.17, 0.30,2.12, 0.17, 4);                 // shoulder slope
+// --- thin neck + head ---
+tBox(-0.09,2.06,-0.09, 0.09,2.20, 0.09, 4);                 // neck
+tTaper(0,0, 2.20,2.46, 0.15,0.14, 0.15,0.14, 4, 2);        // head
+// --- HAT: wide flat brim (the signature read) + tapered crown ---
+tBox(-0.42,2.44,-0.42, 0.42,2.50, 0.42, 5);                 // brim (wide, the signature)
+tTaper(0,0, 2.50,2.80, 0.21,0.18, 0.21,0.18, 5, 3);        // crown (slight taper)
+const TRAJE_V=trajeLocal.length/7;
+const trajeArr=new Float32Array(trajeLocal.length);   // dynamic VB mirror
+// local AABB half-extents (for building the world collider each frame)
+const TRAJE_HALF_X=0.46, TRAJE_HALF_Z=0.46, TRAJE_TOP=2.82;
+// bake local verts + current world offset (tx,tz) into trajeArr (no alloc)
+function writeTrajeArr(tx,tz){
+  for(let i=0;i<TRAJE_V;i++){
+    const o=i*7, s=trajeLocal;
+    trajeArr[o]  =s[o]  +tx;
+    trajeArr[o+1]=s[o+1];
+    trajeArr[o+2]=s[o+2]+tz;
+    trajeArr[o+3]=s[o+3];trajeArr[o+4]=s[o+4];trajeArr[o+5]=s[o+5];trajeArr[o+6]=s[o+6];
+  }
+}
+
+// El Traje runtime state + its hit collider (reused every frame; registered in
+// `colliders` so the existing hitscan/rayBox logic sees it like any other box).
+const traje={
+  hp:T.TRAJE_HP,
+  alive:true,
+  x:T.TRAJE_START_Z*0, z:T.TRAJE_START_Z, // world position (y feet=0)
+  coverIdx:0,            // which cover slot it hides behind
+  leanDir:0,             // -1 / +1 : which side it leans toward to expose
+  lean:0,                // 0 hidden .. 1 fully exposed (drives the visible tell)
+  state:"stalk",         // stalk | peek | reposition | dead
+  stateT:0,              // timer within state
+  fireTimer:0,           // its own fire cooldown
+  canSee:false,          // LOS to player this frame
+  aggressive:false,      // reload-punish trigger active
+  peekTimer:0,           // remaining expose time this peek
+  cooldown:0,            // remaining hide time before next peek
+  dstX:0, dstZ:0,        // reposition target
+  deathT:0,              // death animation timer (silhouette drops)
+  flinch:0,              // 0..1 hit-flinch amount (staggers the silhouette back; decays)
+};
+// its hit box (mutated in place every frame; never reallocated)
+const trajeCol={min:[0,0,0],max:[0,0,0],mat:4,blood:true,isTraje:true};
+colliders.push(trajeCol);
+// cover anchor points El Traje uses (taken from the alley cover geometry). It
+// hides just behind each and leans out to one side. Precomputed once.
+const trajeCover=[
+  {x: 1.0, z:20, w:0.75}, {x:-2.4, z:22, w:1.1},
+  {x: 3.4, z:30, w:0.75}, {x: 0.4, z:36, w:1.1},
+  {x:-1.8, z:40, w:0.75}, {x: 3.0, z:45, w:0.55},
+  {x:-3.4, z:48, w:0.75},
+];
+
+/* ===========================================================================
+   EL TRAJE — runtime AI (FSM + line-of-sight + hitscan fire at the player).
+
+   FSM:  stalk (hidden, break LOS)  ->  peek (lean out, expose, then fire)
+         ->  reposition (slide to a new cover slot)  -> back to stalk.
+
+   The HEART: a single boolean `traje.aggressive` = (player reloading || loaded===0).
+   When it flips true (you press R / run dry), El Traje shrinks its peek cooldown,
+   sharpens reaction + accuracy, and exposes LONGER to press the attack — it goes
+   for your worst moment. When false it plays cautious (respects cover, short peeks).
+
+   All behavior reuses the EXISTING hitscan/rayBox against the EXISTING colliders
+   for LOS, so cover geometry blocks the enemy exactly like it blocks the player.
+   Zero per-frame allocation: all scratch (_tLOSo/_tLOSd) is preallocated.
+   =========================================================================== */
+// center of the Traje chest at its *current* world x/z (feet y=0). Reused scratch.
+const _tLOSo=V3(), _tLOSd=V3();
+const TRAJE_EYE_Y=1.55;        // chest/eye height the Traje fires from & is seen at
+// Does the Traje (at its current world x/z, plus a lateral lean offset) have a
+// clear line of sight to the player's eye? Rays the existing colliders; any box
+// between them (except the Traje's own) that is hit closer than the player blocks.
+function trajeHasLOS(leanOffX){
+  const ex=traje.x+leanOffX, ey=TRAJE_EYE_Y, ez=traje.z;
+  const dx=player.pos[0]-ex, dy=player.pos[1]-ey, dz=player.pos[2]-ez;
+  const dist=Math.hypot(dx,dy,dz); if(dist<0.001)return true;
+  _tLOSo[0]=ex;_tLOSo[1]=ey;_tLOSo[2]=ez;
+  _tLOSd[0]=dx/dist;_tLOSd[1]=dy/dist;_tLOSd[2]=dz/dist;
+  for(const c of colliders){
+    if(c===trajeCol)continue;         // never block on itself
+    if(c.mat===0)continue;            // ground slab doesn't occlude a chest-high ray
+    const r=rayBox(_tLOSo,_tLOSd,c.min,c.max);
+    if(r.hit && r.t>0.05 && r.t<dist-0.15)return false;  // something in the way
+  }
+  return true;
+}
+// pick the cover slot nearest the player but still down-alley of the Traje, so it
+// keeps pressing forward through the corridor. Returns an index into trajeCover.
+function pickCover(curIdx){
+  let best=curIdx, bestScore=-1e9;
+  for(let i=0;i<trajeCover.length;i++){
+    if(i===curIdx)continue;
+    const cv=trajeCover[i];
+    // prefer cover roughly between its current pos and the player (advance),
+    // and not absurdly far to cross. Score = closeness-to-player minus travel.
+    const toPlayer=Math.hypot(cv.x-player.pos[0], cv.z-player.pos[2]);
+    const travel  =Math.hypot(cv.x-traje.x,       cv.z-traje.z);
+    const score=-toPlayer*1.0 - travel*0.5;
+    if(score>bestScore){bestScore=score;best=i;}
+  }
+  return best;
+}
+// fire one hitscan shot at the player; accuracy roll decides hit. On a hit, deal
+// 1 HP, red flash + camera hit-react. Always spit a muzzle spark off the Traje.
+function trajeFire(){
+  let acc=T.AI_ACCURACY + (traje.aggressive?T.AI_AGGRO_ACC_BONUS:0);
+  // muzzle spark at the leaned-out chest so the shot reads
+  const mx=traje.x+traje.leanDir*T.AI_LEAN_DIST*traje.lean, my=TRAJE_EYE_Y, mz=traje.z;
+  for(let i=0;i<4;i++){
+    addSpark(mx,my,mz,(Math.random()*2-1)*2.5,Math.random()*2+1,(Math.random()*2-1)*2.5,0.12+Math.random()*0.1);
+  }
+  if(Math.random()<=acc){ hitPlayer(); }
+}
+// FSM + motion. dt-driven. Called from the main loop while the match is live.
+function updateTraje(dt){
+  if(!traje.alive){
+    // death: silhouette drops; keep it collider-less so shots pass through.
+    traje.deathT+=dt;
+    traje.lean=Math.max(0,traje.lean-dt*4);
+    writeTrajeArr(traje.x, traje.z);
+    return;
+  }
+  // hit-flinch decays (drives the visible stagger baked below)
+  if(traje.flinch>0)traje.flinch=Math.max(0,traje.flinch-dt/T.TRAJE_FLINCH_TIME);
+  // ---- the HEART: reload-punish trigger. One boolean. ----
+  traje.aggressive = (gun.reloading || gun.loaded===0);
+
+  // fire cooldown always ticks down
+  if(traje.fireTimer>0)traje.fireTimer-=dt;
+  traje.stateT+=dt;
+
+  if(traje.state==="stalk"){
+    // hidden behind cover, breaking LOS. Lean tucks back in.
+    traje.lean=Math.max(0,traje.lean-dt*5);
+    // cooldown before the next peek; AGGRESSIVE shrinks it hard (presses you).
+    traje.cooldown-=dt;
+    if(traje.cooldown<=0){
+      // choose a lean direction that would actually expose LOS to the player.
+      const dxp=player.pos[0]-traje.x;
+      traje.leanDir = dxp>=0 ? 1 : -1;      // lean toward the player's side
+      // if that side has no LOS, try the other side; if neither, reposition instead
+      if(trajeHasLOS(traje.leanDir*T.AI_LEAN_DIST)){ /* good */ }
+      else if(trajeHasLOS(-traje.leanDir*T.AI_LEAN_DIST)){ traje.leanDir=-traje.leanDir; }
+      else { enterReposition(); return; }
+      traje.state="peek"; traje.stateT=0;
+      traje.peekTimer=T.AI_PEEK_TIME*(traje.aggressive?T.AI_AGGRO_PEEK_LONGER:1);
+    }
+  } else if(traje.state==="peek"){
+    // lean OUT over AI_PEEK_LEAN (the telegraph), hold exposed, then tuck back.
+    const leanT=Math.min(1, traje.stateT/T.AI_PEEK_LEAN);
+    traje.peekTimer-=dt;
+    traje.lean = traje.peekTimer>0 ? leanT : Math.max(0,traje.lean-dt*6);
+    // LOS this frame from the leaned-out position
+    traje.canSee = trajeHasLOS(traje.leanDir*T.AI_LEAN_DIST*traje.lean);
+    // reaction gate: must be exposed a beat before it can fire (readable tell).
+    const react=T.AI_REACTION*(traje.aggressive?T.AI_AGGRO_REACT_MULT:1);
+    const exposed=traje.lean>0.6;
+    if(exposed && traje.canSee && traje.stateT>=T.AI_PEEK_LEAN+react && traje.fireTimer<=0){
+      trajeFire();
+      traje.fireTimer=T.AI_FIRE_COOLDOWN;
+    }
+    if(traje.peekTimer<=0 && traje.lean<=0.02){
+      // done peeking -> either reposition (move cover) or stalk (short hide).
+      // While aggressive it tends to reposition less and re-peek fast.
+      if(!traje.aggressive && Math.random()<0.5){ enterReposition(); }
+      else {
+        traje.state="stalk"; traje.stateT=0;
+        traje.cooldown=T.AI_PEEK_COOLDOWN*(traje.aggressive?T.AI_AGGRO_PEEK_MULT:1);
+      }
+    }
+  } else if(traje.state==="reposition"){
+    // slide toward the target cover slot; break LOS while moving.
+    traje.lean=Math.max(0,traje.lean-dt*5);
+    traje.canSee=false;
+    const dx=traje.dstX-traje.x, dz=traje.dstZ-traje.z;
+    const d=Math.hypot(dx,dz);
+    const step=T.AI_MOVE_SPEED*dt;
+    if(d<=step || d<0.05){
+      traje.x=traje.dstX; traje.z=traje.dstZ;
+      traje.state="stalk"; traje.stateT=0;
+      traje.cooldown=T.AI_PEEK_COOLDOWN*(traje.aggressive?T.AI_AGGRO_PEEK_MULT:1);
+    } else {
+      traje.x+=dx/d*step; traje.z+=dz/d*step;
+    }
+  }
+
+  // bake the Traje mesh at its current world pos + lateral lean, update collider.
+  // A hit-flinch shoves the silhouette back (down-alley, away from the player) and
+  // jitters it laterally so a landed shot reads instantly as a stagger.
+  const leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+  const fl=traje.flinch;
+  const flinchZ=(traje.z>player.pos[2]?1:-1)*fl*0.28;
+  const flinchX=Math.sin(fl*40)*fl*0.07;
+  writeTrajeArr(traje.x+leanOff+flinchX, traje.z+flinchZ);
+  updateTrajeCollider(leanOff);
+}
+function enterReposition(){
+  traje.coverIdx=pickCover(traje.coverIdx);
+  const cv=trajeCover[traje.coverIdx];
+  // stand just behind the cover (slightly down-alley of it, away from player)
+  traje.dstX=cv.x;
+  traje.dstZ=cv.z + (cv.z>player.pos[2]?0.9:-0.9);
+  traje.state="reposition"; traje.stateT=0; traje.lean=0;
+}
+// mutate the shared hit box in place (no alloc) around the Traje's leaned pos.
+function updateTrajeCollider(leanOff){
+  const cx=traje.x+leanOff, cz=traje.z;
+  trajeCol.min[0]=cx-TRAJE_HALF_X; trajeCol.min[1]=0;        trajeCol.min[2]=cz-TRAJE_HALF_Z;
+  trajeCol.max[0]=cx+TRAJE_HALF_X; trajeCol.max[1]=TRAJE_TOP; trajeCol.max[2]=cz+TRAJE_HALF_Z;
+}
+// put El Traje back at the start of the encounter (reused by resetEncounter).
+function resetTraje(){
+  traje.hp=T.TRAJE_HP; traje.alive=true;
+  traje.x=0; traje.z=T.TRAJE_START_Z;
+  traje.coverIdx=2; traje.leanDir=1; traje.lean=0;   // coverIdx 2 ~ (3.4,30), down-alley
+  traje.fireTimer=0; traje.canSee=false; traje.aggressive=false;
+  traje.peekTimer=0; traje.cooldown=T.AI_PEEK_COOLDOWN; traje.deathT=0;
+  // start by sliding into cover so the first read is clean (not standing exposed).
+  traje.dstX=trajeCover[2].x; traje.dstZ=trajeCover[2].z+0.9;
+  traje.state="reposition"; traje.stateT=0;
+  writeTrajeArr(traje.x, traje.z);
+  updateTrajeCollider(0);
+}
+
+/* ===========================================================================
+   WEBGPU BOOT
+   =========================================================================== */
+let device,ctx,fmt,depthTex,shadowTex,shadowView;
+// offscreen scene color target (the whole scene renders here first; the post pass
+// reads it and writes the inked result to the swapchain). rgba16float keeps the
+// over-exposed paper highlights + blood chroma intact before thresholding.
+let sceneTex,sceneView;
+const SCENE_FMT="rgba16float";
+const SHADOW_SZ=2048;
+
+async function boot(){
+  if(!navigator.gpu){fail("WebGPU no disponible. Usa un Chrome/Edge reciente (chrome://flags → WebGPU).");return false;}
+  let adapter;
+  try{adapter=await navigator.gpu.requestAdapter({powerPreference:"high-performance"});}catch(e){}
+  if(!adapter){fail("Sin adaptador WebGPU. Activa la aceleración por hardware / actualiza los drivers de la GPU.");return false;}
+  device=await adapter.requestDevice();
+  device.lost.then(info=>{if(info.reason!=="destroyed")fail("Dispositivo GPU perdido: "+info.message);});
+  ctx=cvs.getContext("webgpu");
+  fmt=navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({device,format:fmt,alphaMode:"opaque"});
+  buildPipelines();
+  resize();
+  return true;
+}
+
+/* ---- shared uniform buffers (allocated once, written per-frame) ---- */
+let uboScene,uboShadow,worldVB,bloodVB,sparkVB,gunVB,quadVB,trajeVB,postUBO;
+const postData=new Float32Array(4);   // frame, invW, invH, time
+const SCENE_FLOATS=  // mat viewProj(16) + lightViewProj(16) + lightDir(4) + camPos(4) + params(4)
+  16+16+4+4+4;
+const sceneData=new Float32Array(SCENE_FLOATS);
+const shadowData=new Float32Array(16);
+
+/* ---------------------------------------------------------------------------
+   SHADERS
+   ------------------------------------------------------------------------ */
+// World shader: B&W Sin-City lighting. Hard directional light + hard shadow map.
+// Blood (mat<0 encoded via instance) handled separately. Here matId drives albedo.
+const worldWGSL=`
+struct Scene{
+  viewProj: mat4x4<f32>,
+  lightVP:  mat4x4<f32>,
+  lightDir: vec4<f32>,
+  camPos:   vec4<f32>,
+  params:   vec4<f32>,   // x=time
+};
+@group(0) @binding(0) var<uniform> S: Scene;
+@group(0) @binding(1) var shadowMap: texture_depth_2d;
+@group(0) @binding(2) var shadowSmp: sampler_comparison;
+
+struct VsOut{
+  @builtin(position) pos: vec4<f32>,
+  @location(0) wpos: vec3<f32>,
+  @location(1) nrm:  vec3<f32>,
+  @location(2) mat:  f32,
+  @location(3) lpos: vec4<f32>,
+};
+
+@vertex
+fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) m: f32)->VsOut{
+  var o: VsOut;
+  o.pos = S.viewProj * vec4<f32>(p,1.0);
+  o.wpos = p; o.nrm = n; o.mat = m;
+  o.lpos = S.lightVP * vec4<f32>(p,1.0);
+  return o;
+}
+
+// hash noise for procedural grime / grain (keeps surfaces from looking flat/CG)
+fn hash(p: vec2<f32>)->f32{
+  return fract(sin(dot(p,vec2<f32>(127.1,311.7)))*43758.5453);
+}
+fn vnoise(p: vec2<f32>)->f32{
+  let i=floor(p); let f=fract(p);
+  let a=hash(i); let b=hash(i+vec2<f32>(1.,0.));
+  let c=hash(i+vec2<f32>(0.,1.)); let d=hash(i+vec2<f32>(1.,1.));
+  let u=f*f*(3.0-2.0*f);
+  return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
+}
+
+fn shadow(lp: vec4<f32>, ndl: f32)->f32{
+  var p = lp.xyz/lp.w;
+  let uv = vec2<f32>(p.x*0.5+0.5, 0.5-p.y*0.5);
+  if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.||p.z>1.0){return 1.0;}
+  let bias = clamp(0.0016*tan(acos(clamp(ndl,0.0,1.0))),0.0005,0.004);
+  // 3x3 PCF but HARD edges dominate -> keep tight for Sin City contrast
+  var s=0.0; let tx=1.0/2048.0;
+  for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
+    let o=vec2<f32>(f32(x),f32(y))*tx;
+    s += textureSampleCompareLevel(shadowMap,shadowSmp,uv+o,p.z-bias);
+  }}
+  return s/9.0;
+}
+
+@fragment
+fn fs(i: VsOut)->@location(0) vec4<f32>{
+  let N = normalize(i.nrm);
+  let L = normalize(-S.lightDir.xyz);
+  let ndl = max(dot(N,L),0.0);
+  let sh = shadow(i.lpos, ndl);
+
+  // base albedo per material. WHITE-PAPER register: surfaces default toward paper
+  // white; only the ink materials (the figure, hat) are near-black. The post pass
+  // makes the final black/white decision, so here we just need a clean luminance
+  // field: bright paper, dark figure, mid structure that the threshold can split.
+  var alb = 0.5;
+  let m = i.mat;
+  if(m<0.5){ // ground: bright paper floor, very faint large-scale tone only
+    let g = vnoise(i.wpos.xz*0.35);
+    alb = 0.86 - g*0.06;
+  } else if(m<1.5){ // walls: clean bright plaster paper; grime only as very low, large streaks
+    let streak = vnoise(vec2<f32>(i.wpos.x*0.8+i.wpos.z*0.8, i.wpos.y*0.25));
+    alb = 0.96 - streak*0.08;
+  } else if(m<2.5){ // crates/tables: light card stock, plank lines kept subtle
+    let pl = step(0.5, fract(i.wpos.y*2.0 + i.wpos.x*0.2))*0.06;
+    alb = 0.74 + pl;
+  } else if(m<3.5){ // pillars: pale stone, soft flute shading
+    let flute = abs(sin((i.wpos.x+i.wpos.z)*4.0))*0.12;
+    alb = 0.90 - flute;
+  } else if(m<4.5){ // El Traje body: solid black INK silhouette (coat)
+    alb = 0.045;
+  } else { // El Traje hat: dead black ink, crispest silhouette
+    alb = 0.02;
+  }
+
+  let isFigure = select(0.0, 1.0, m>3.5);          // mats 4/5 = El Traje ink figure
+
+  // ===================================================================
+  // TWO LIGHT MODELS, by privilege:
+  //   ENVIRONMENT (mats 0-3): WHITE-PAPER register. Form is carried by the
+  //     sobel ink-contour pass + perspective, NOT by big solid-black fills.
+  //     So the directional term only DARKENS env surfaces down to a LIGHT-GRAY
+  //     floor (never near-black): a shaded wall is light gray paper with a
+  //     black ink edge, not a black mass. This is the whole fix — the env no
+  //     longer competes with the figure for "the black".
+  //   FIGURE (mats 4/5): the privileged solid-black ink mass. Stays near-black
+  //     regardless of lighting; its white rim shell keeps the silhouette clean.
+  // ===================================================================
+  let amb = ${ART.AMBIENT.toFixed(3)};
+  let hardShadow = smoothstep(0.30,0.60, sh);      // crush the penumbra (near-binary)
+
+  let viewDir = normalize(S.camPos.xyz - i.wpos);
+  let rim = pow(1.0-max(dot(N,viewDir),0.0), ${ART.RIM_POWER.toFixed(3)});
+
+  var c: f32;
+  if(isFigure > 0.5){
+    // FIGURE: solid black ink, strong white silhouette rim so it never merges.
+    var lit = amb + ndl*hardShadow*1.25;
+    let rimWhite = rim*${ART.RIM_STRENGTH.toFixed(3)}*1.29;
+    c = alb*lit + rimWhite;
+    c = clamp(c,0.0,1.0);
+    c = smoothstep(${ART.BLACK_POINT.toFixed(3)}, ${ART.WHITE_POINT.toFixed(3)}, c);
+    c = smoothstep(0.18, 0.82, c);
+  } else {
+    // ENVIRONMENT: stay on white paper. The lighting modulates brightness only
+    // within a LIGHT band [ENV_FLOOR .. 1.0]; it is never allowed near the ink
+    // zone. Lit faces -> pure paper white; shaded/away faces -> light gray that
+    // the post pass keeps WHITE (black appears only on sobel contour edges).
+    let envFloor = ${ART.ENV_FLOOR.toFixed(3)};
+    // directional shading, remapped into [envFloor..1]
+    let shade = envFloor + (1.0 - envFloor)*(0.5 + 0.5*ndl*hardShadow);
+    // keep the albedo variation as a faint tonal wash on top of the light floor
+    c = clamp(alb, envFloor, 1.0) * shade;
+    // a subtle rim keeps crisp wall/pillar corners catching paper white
+    c = c + rim*0.10;
+    c = clamp(c, envFloor, 1.0);
+  }
+
+  // guards: keep a sliver of ink and a sliver of paper so the frame can never go
+  // 100% white OR 100% black.
+  c = clamp(c, ${ART.INK_GUARD.toFixed(3)}, ${ART.PAPER_GUARD.toFixed(3)});
+  // ALPHA = privileged-black mask: 1.0 for the figure (post may ink it solid),
+  // 0.0 for environment (post biases it to white paper + contour-only black).
+  return vec4<f32>(c,c,c,isFigure);
+}
+`;
+
+// Shadow depth-only pass
+const shadowWGSL=`
+struct S{ lightVP: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> U: S;
+@vertex
+fn vs(@location(0) p: vec3<f32>)->@builtin(position) vec4<f32>{
+  return U.lightVP * vec4<f32>(p,1.0);
+}
+`;
+
+// EL TRAJE OUTLINE SHELL — an inverted-hull white silhouette drawn just BEFORE the
+// figure body (front-face culled, pushed out along normals). It guarantees a clean
+// PAPER-WHITE outline around the whole figure that survives the ink post pass, so
+// the enemy NEVER merges into black cover/shadow. This is the privileged-readability
+// term for the gameplay-critical figure: its outline does NOT depend on background.
+const trajeOutlineWGSL=`
+struct Scene{
+  viewProj: mat4x4<f32>, lightVP: mat4x4<f32>,
+  lightDir: vec4<f32>, camPos: vec4<f32>, params: vec4<f32>,  // params.z = normal push
+};
+@group(0) @binding(0) var<uniform> S: Scene;
+@vertex
+fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) m:f32)->@builtin(position) vec4<f32>{
+  let pp = p + n*S.params.z;
+  return S.viewProj * vec4<f32>(pp,1.0);
+}
+@fragment
+fn fs()->@location(0) vec4<f32>{
+  return vec4<f32>(0.99,0.99,0.99,1.0);   // pure paper white -> stays white after ink
+}
+`;
+
+// Blood decals: world-space quads, the ONLY color. Instanced point->billboard.
+// Each blood vertex: pos(3) size(1) seed(1) = 5 floats. Expanded in VS.
+const bloodWGSL=`
+struct Scene{
+  viewProj: mat4x4<f32>, lightVP: mat4x4<f32>,
+  lightDir: vec4<f32>, camPos: vec4<f32>, params: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> S: Scene;
+
+struct VsOut{
+  @builtin(position) pos: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+  @location(1) seed: f32,
+};
+// 6 verts per quad (two tris). corner offsets:
+const CO = array<vec2<f32>,6>(
+  vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),
+  vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));
+
+@vertex
+fn vs(@builtin(vertex_index) vi:u32,
+      @location(0) center: vec3<f32>,
+      @location(1) size: f32,
+      @location(2) seed: f32,
+      @location(3) nrm: vec3<f32>)->VsOut{
+  let co = CO[vi%6u];
+  // build a tangent basis from the surface normal so the splat lies ON the wall
+  var up = vec3<f32>(0.,1.,0.);
+  if(abs(nrm.y)>0.9){ up = vec3<f32>(1.,0.,0.); }
+  let t = normalize(cross(up,nrm));
+  let b = normalize(cross(nrm,t));
+  // rotate the splat a touch by seed for variety (sign of seed is a flag — use abs)
+  let a = abs(seed)*6.2831;
+  let ct=cos(a); let st=sin(a);
+  let rx = co.x*ct - co.y*st;
+  let ry = co.x*st + co.y*ct;
+  let wp = center + (t*rx + b*ry)*size + nrm*0.01;
+  var o:VsOut;
+  o.pos = S.viewProj*vec4<f32>(wp,1.0);
+  o.uv = co; o.seed = seed;
+  return o;
+}
+
+fn h(p:vec2<f32>)->f32{return fract(sin(dot(p,vec2<f32>(12.9,78.2)))*43758.5);}
+
+@fragment
+fn fs(i:VsOut)->@location(0) vec4<f32>{
+  // irregular splatter mask: core blob + random satellite droplets
+  let r = length(i.uv);
+  var m = smoothstep(0.95,0.55, r);           // soft-ish core
+  // break the circle with angular noise for an organic edge
+  let sd = abs(i.seed);
+  let ang = atan2(i.uv.y,i.uv.x);
+  let wob = 0.70 + 0.30*h(vec2<f32>(floor(ang*6.0),sd*31.0));
+  m *= smoothstep(wob+0.08, wob-0.22, r);
+  // satellite dots
+  let cell = floor(i.uv*3.0);
+  let dd = h(cell+sd*7.0);
+  if(dd>0.82){ m = max(m, smoothstep(0.35,0.0, length(fract(i.uv*3.0)-0.5))*0.9); }
+  if(m<0.03){ discard; }
+  // seed SIGN is a material flag: >=0 => FLESH BLOOD (red, the only color);
+  // <0 => ENVIRONMENT impact mark (monochrome ink chip, chroma==0 so the ink
+  // post-process never mistakes it for earned blood).
+  if(i.seed < 0.0){
+    // gray bullet chip / scuff: equal RGB -> pure grayscale ink mark on the paper
+    let g = mix(0.08, 0.30, m);   // dark ink scuff, slightly darker at the rim
+    return vec4<f32>(g, g, g, m*0.9);
+  }
+  // blood color — deep arterial red, slightly darker at the edges (dried)
+  let dark = mix(0.55,1.0, m);
+  let col = vec3<f32>(0.62*dark, 0.03, 0.02);
+  return vec4<f32>(col, m);
+}
+`;
+
+// Sparks / muzzle impact particles (monochrome bright, additive)
+const sparkWGSL=`
+struct Scene{ viewProj: mat4x4<f32>, lightVP: mat4x4<f32>,
+  lightDir: vec4<f32>, camPos: vec4<f32>, params: vec4<f32> };
+@group(0) @binding(0) var<uniform> S: Scene;
+struct VsOut{ @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) life:f32 };
+const CO = array<vec2<f32>,6>(
+  vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),
+  vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));
+@vertex
+fn vs(@builtin(vertex_index) vi:u32,
+      @location(0) center: vec3<f32>, @location(1) size:f32, @location(2) life:f32)->VsOut{
+  let co=CO[vi%6u];
+  var o:VsOut;
+  // project center, then expand as an aspect-corrected screen-space billboard
+  var cp = S.viewProj*vec4<f32>(center,1.0);
+  let aspect = S.params.y;                 // width/height
+  o.pos = vec4<f32>(cp.x + co.x*size*cp.w/aspect, cp.y + co.y*size*cp.w, cp.z, cp.w);
+  o.uv=co; o.life=life;
+  return o;
+}
+@fragment
+fn fs(i:VsOut)->@location(0) vec4<f32>{
+  let r=length(i.uv);
+  let m=smoothstep(1.0,0.0,r)*i.life;
+  if(m<0.02){discard;}
+  let v = 0.9*m;
+  return vec4<f32>(v,v,v,m);
+}
+`;
+
+// First-person gun: drawn as a separate pass with its own small view (overlay).
+// Vertex: pos(3) normal(3) matId(1). matId: 10 steel, 11 cylinder, 12 chamber-loaded, 13 chamber-empty, 14 grip
+const gunWGSL=`
+struct Gun{
+  mvp: mat4x4<f32>,
+  model: mat4x4<f32>,
+  lightDir: vec4<f32>,
+  params: vec4<f32>,   // x=time, y=outline(1=white shell / 0=body), z=outlinePush
+};
+@group(0) @binding(0) var<uniform> G: Gun;
+struct VsOut{ @builtin(position) pos: vec4<f32>, @location(0) nrm: vec3<f32>, @location(1) mat:f32, @location(2) wp:vec3<f32> };
+@vertex
+fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) m:f32)->VsOut{
+  var o:VsOut;
+  // OUTLINE pass: push each vertex OUT along its normal (inverted-hull), so the
+  // back-face shell pokes out past the body as a clean white border on every side.
+  let pp = p + n*(G.params.y*G.params.z);
+  o.pos = G.mvp*vec4<f32>(pp,1.0);
+  o.nrm = (G.model*vec4<f32>(n,0.0)).xyz;
+  o.mat = m; o.wp=p;
+  return o;
+}
+@fragment
+fn fs(i:VsOut)->@location(0) vec4<f32>{
+  let N=normalize(i.nrm);
+  let L=normalize(-G.lightDir.xyz);
+  let ndl=max(dot(N,L),0.0);
+  // The revolver is the player's ANCHOR: it must ALWAYS read against BOTH white
+  // paper and black ink. We render it as a BOLD BLACK-INK body (so it crushes to
+  // solid ink under the post threshold) wrapped in a guaranteed CLEAN WHITE RIM
+  // (view-grazing outline) that is driven to near-paper-white independent of the
+  // key light — so the silhouette never merges into black cover/shadow. Chamber
+  // faces stay bright (loaded) / black (empty) as the readable load count.
+  // OUTLINE shell pass (params.y==1): the inverted hull — always pure paper white.
+  if(G.params.y > 0.5){
+    return vec4<f32>(0.99,0.99,0.99,1.0);
+  }
+  let m=i.mat;
+  // BODY pass, drawn directly on the inked swapchain over the white shell. This IS
+  // the final look (no threshold downstream). Bold black-ink body so the revolver
+  // reads as a solid Sin-City mass sitting inside its clean white outline, against
+  // BOTH white paper and black ink / cover. Chamber faces = readable load count.
+  let V=vec3<f32>(0.0,0.0,1.0);
+  let rim=pow(1.0-max(dot(N,V),0.0), 1.6);
+  let whiteRim=smoothstep(0.35,0.70,rim);   // extra interior edge definition
+  if(m>11.5 && m<12.5){                       // loaded chamber -> bright paper dot
+    return vec4<f32>(0.98,0.98,0.98,1.0);
+  }
+  if(m>12.5 && m<13.5){                        // empty chamber -> solid ink hole
+    return vec4<f32>(0.03,0.03,0.03,1.0);
+  }
+  // black ink body with a faint lit top-plane so big planes read as bold masses.
+  var body = 0.06 + ndl*0.10;
+  var c = mix(body, 0.95, whiteRim);
+  c = clamp(c,0.0,1.0);
+  return vec4<f32>(c,c,c,1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// POST-PROCESS — the graphic-novel ink pass. Reads the offscreen scene color,
+// outputs to the swapchain. Hard luminance threshold (white paper vs black ink)
+// with a narrow HALFTONE-dithered transition band around the threshold, plus a
+// low-amplitude print grain. CRITICAL: blood red is detected by chroma and routed
+// AROUND the threshold so it stays red and pops on the white paper.
+// Fullscreen triangle (no vertex buffer). Deterministic: grain is driven by a
+// frame counter uniform + a uv hash (no Math.random / Date in the shader).
+// ---------------------------------------------------------------------------
+const postWGSL=`
+struct Post{
+  params: vec4<f32>,   // x=frame, y=invW, z=invH, w=time
+};
+@group(0) @binding(0) var<uniform> P: Post;
+@group(0) @binding(1) var srcTex: texture_2d<f32>;
+@group(0) @binding(2) var srcSmp: sampler;
+
+struct VsOut{ @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex
+fn vs(@builtin(vertex_index) vi:u32)->VsOut{
+  // fullscreen triangle
+  var p = array<vec2<f32>,3>(
+    vec2<f32>(-1.0,-3.0), vec2<f32>(-1.0, 1.0), vec2<f32>( 3.0, 1.0));
+  var o:VsOut;
+  let xy = p[vi];
+  o.pos = vec4<f32>(xy,0.0,1.0);
+  o.uv = vec2<f32>(xy.x*0.5+0.5, 0.5 - xy.y*0.5);
+  return o;
+}
+
+fn hash21(p:vec2<f32>)->f32{
+  return fract(sin(dot(p,vec2<f32>(127.1,311.7)))*43758.5453);
+}
+
+// tunable art constants (baked from JS so one knob lives in one place)
+const INK_T    : f32 = ${ART.INK_THRESHOLD.toFixed(4)};
+const INK_BAND : f32 = ${ART.INK_BAND_WIDTH.toFixed(4)};
+const HALF_SCL : f32 = ${ART.HALFTONE_SCALE.toFixed(2)};
+const GRAIN_A  : f32 = ${ART.GRAIN_AMOUNT.toFixed(4)};
+const CHROMA_G : f32 = ${ART.CHROMA_GATE.toFixed(4)};
+const BLOOD_FL : f32 = ${ART.BLOOD_FLOOR.toFixed(4)};
+const INK_GUARD: f32 = ${ART.INK_GUARD.toFixed(4)};
+const PAPER_G  : f32 = ${ART.PAPER_GUARD.toFixed(4)};
+const EDGE_STR : f32 = ${ART.EDGE_STRENGTH.toFixed(4)};
+const EDGE_TH  : f32 = ${ART.EDGE_THRESH.toFixed(4)};
+const EDGE_SFT : f32 = ${ART.EDGE_SOFT.toFixed(4)};
+
+fn lumAt(uv:vec2<f32>)->f32{
+  let c = textureSample(srcTex, srcSmp, uv).rgb;
+  return dot(c, vec3<f32>(0.299,0.587,0.114));
+}
+
+@fragment
+fn fs(i:VsOut)->@location(0) vec4<f32>{
+  let res = vec2<f32>(1.0/P.params.y, 1.0/P.params.z);
+  let texel = vec2<f32>(P.params.y, P.params.z);   // 1/res, i.e. one-pixel uv step
+  let srcFull = textureSample(srcTex, srcSmp, i.uv);
+  let src = srcFull.rgb;
+  // PRIVILEGED-BLACK MASK: alpha written by the world shader. 1.0 => El Traje /
+  // figure (post may ink it SOLID BLACK); 0.0 => environment (post biases to
+  // white paper, black only on sobel contour). We also sample the figure mask
+  // in a tiny neighborhood so the figure's inked silhouette is never eroded by
+  // the env-whitening at its border.
+  var figMask = srcFull.a;
+  figMask = max(figMask, textureSample(srcTex, srcSmp, i.uv+vec2<f32>( texel.x,0.0)).a);
+  figMask = max(figMask, textureSample(srcTex, srcSmp, i.uv+vec2<f32>(-texel.x,0.0)).a);
+  figMask = max(figMask, textureSample(srcTex, srcSmp, i.uv+vec2<f32>(0.0, texel.y)).a);
+  figMask = max(figMask, textureSample(srcTex, srcSmp, i.uv+vec2<f32>(0.0,-texel.y)).a);
+
+  // ---- BLOOD DETECTION: red chroma routes AROUND the black/white threshold ----
+  // chroma = how much the red channel exceeds the brighter of green/blue.
+  let chroma = src.r - max(src.g, src.b);
+  let isBlood = smoothstep(CHROMA_G, CHROMA_G*2.0, chroma);  // 0 = ink/paper, 1 = blood
+
+  // ---- SMOOTHED luminance feeding the hard threshold ----
+  // A small 3x3-ish tap average tames the aliasing/high-frequency noise that a hard
+  // threshold would otherwise shatter into zebra streaks. Flat planes stay flat.
+  let o = texel;
+  var lum = lumAt(i.uv) * 4.0;
+  lum += lumAt(i.uv+vec2<f32>( o.x,0.0))*2.0 + lumAt(i.uv+vec2<f32>(-o.x,0.0))*2.0;
+  lum += lumAt(i.uv+vec2<f32>(0.0, o.y))*2.0 + lumAt(i.uv+vec2<f32>(0.0,-o.y))*2.0;
+  lum += lumAt(i.uv+vec2<f32>( o.x, o.y)) + lumAt(i.uv+vec2<f32>(-o.x, o.y));
+  lum += lumAt(i.uv+vec2<f32>( o.x,-o.y)) + lumAt(i.uv+vec2<f32>(-o.x,-o.y));
+  lum = lum / 16.0;
+
+  // ---- HALFTONE dot field in screen space (print dots) ----
+  let px = i.uv * res;
+  let ca = 0.70710678; let sa = 0.70710678;
+  let rp = vec2<f32>(px.x*ca - px.y*sa, px.x*sa + px.y*ca);
+  let dotuv = fract(rp / (res.y / HALF_SCL)) - 0.5;
+  let dotd = length(dotuv);
+
+  // ---- hard threshold with a NARROW halftone-dithered transition band ----
+  // Outside the band: flat solid white paper or flat solid black ink (the dominant
+  // read). Only genuine mid-luminance gradients inside ±INK_BAND get stippled.
+  let lo = INK_T - INK_BAND;
+  let hi = INK_T + INK_BAND;
+  let tnorm = clamp((lum - lo) / max(hi - lo, 1e-4), 0.0, 1.0);
+  let dotR = sqrt(clamp(tnorm,0.0,1.0)) * 0.5;
+  let inkDot = step(dotd, dotR);
+  var ink = 1.0;
+  if(lum >= hi){ ink = 0.0; }
+  else if(lum <= lo){ ink = 1.0; }
+  else { ink = 1.0 - inkDot; }
+  // FIGURE register: the privileged solid-black ink mass. We do NOT dither the
+  // figure (the halftone band speckles the coat); a clean hard split so El Traje
+  // reads as ONE bold solid-black silhouette. Its bright white rim/shell (lum high)
+  // stays paper white; its coat/hat (lum low) crushes fully solid.
+  var bwFig = smoothstep(INK_T-0.03, INK_T+0.03, lum);
+
+  // ENVIRONMENT register: paper-white dominant. The env luminance already lives in
+  // a LIGHT band (world shader ENV_FLOOR), so it never crosses the ink threshold —
+  // here we simply pin it to white paper. Form is drawn ENTIRELY by the sobel
+  // contour pass below. (A very dark env pixel, e.g. deep focal shadow, may still
+  // dip via the same threshold for a sparse accent.)
+  var bwEnv = smoothstep(0.30, 0.52, lum);   // light-gray env -> paper white; only genuinely dark dips
+
+  // choose register by the privileged-black mask
+  var bw = mix(bwEnv, bwFig, figMask);
+
+  // ---- INK CONTOUR (sobel on smoothed luminance) ----
+  // Clean solid-black outlines at luminance discontinuities (wall edges, cover, the
+  // figure). On the now-white environment THIS is what draws the alley: wall/floor
+  // seams, pillar corners, cover edges, beams. The single technique carries legibility.
+  let s = texel * 1.25;
+  let l00=lumAt(i.uv+vec2<f32>(-s.x,-s.y)); let l10=lumAt(i.uv+vec2<f32>(0.0,-s.y)); let l20=lumAt(i.uv+vec2<f32>(s.x,-s.y));
+  let l01=lumAt(i.uv+vec2<f32>(-s.x, 0.0));                                          let l21=lumAt(i.uv+vec2<f32>(s.x, 0.0));
+  let l02=lumAt(i.uv+vec2<f32>(-s.x, s.y)); let l12=lumAt(i.uv+vec2<f32>(0.0, s.y)); let l22=lumAt(i.uv+vec2<f32>(s.x, s.y));
+  let gx = (l20+2.0*l21+l22) - (l00+2.0*l01+l02);
+  let gy = (l02+2.0*l12+l22) - (l00+2.0*l10+l20);
+  let edge = sqrt(gx*gx + gy*gy);
+  let contour = smoothstep(EDGE_TH, EDGE_TH+EDGE_SFT, edge) * EDGE_STR;
+  bw = mix(bw, 0.0, contour);   // paint solid black ink on strong edges
+
+  // ---- print grain (very low amplitude, deterministic) ----
+  let gseed = i.uv * res + vec2<f32>(P.params.x*1.7, P.params.x*2.3);
+  let grain = (hash21(floor(gseed)) - 0.5) * GRAIN_A;
+  bw = clamp(bw + grain, 0.0, 1.0);
+
+  bw = clamp(bw, INK_GUARD, PAPER_G);
+
+  // ---- compose: paper/ink in grayscale, then re-inject BLOOD RED on top ----
+  var outc = vec3<f32>(bw, bw, bw);
+  let bloodCol = vec3<f32>(max(src.r, BLOOD_FL), src.g*0.12, src.b*0.10);
+  outc = mix(outc, bloodCol, isBlood);
+  return vec4<f32>(outc, 1.0);
+}
+`;
+
+/* ---------------------------------------------------------------------------
+   PIPELINES
+   ------------------------------------------------------------------------ */
+let worldPipe,trajeOutlinePipe,shadowPipe,bloodPipe,sparkPipe,gunPipe,gunOutlinePipe,postPipe;
+let worldBG,shadowBG,gunBG,sampComp;
+let postBG,postBGL,sampLin;
+let gunUBO;
+
+function buildPipelines(){
+  uboScene=device.createBuffer({size:SCENE_FLOATS*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  uboShadow=device.createBuffer({size:16*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  // two 256-aligned slices: [0]=body params (outline=0), [256]=outline params (=1)
+  gunUBO=device.createBuffer({size:512,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  postUBO=device.createBuffer({size:4*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+
+  worldVB=device.createBuffer({size:worldVerts.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(worldVB,0,worldVerts);
+  // El Traje dynamic mesh (same 7-float layout as the world) — rewritten each frame
+  trajeVB=device.createBuffer({size:trajeArr.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+
+  // blood VB: BLOOD_MAX quads * 6 verts? No — we instance by drawing 6 verts per point
+  // using per-instance data. Simpler: store point attribs, draw 6*count verts via instancing.
+  bloodVB=device.createBuffer({size:T.BLOOD_MAX*BLOOD_STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  sparkVB=device.createBuffer({size:T.SPARK_MAX*SPARK_STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  gunVB=device.createBuffer({size:GUN_MAX_FLOATS*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+
+  sampComp=device.createSampler({compare:"less"});
+  sampLin=device.createSampler({magFilter:"linear",minFilter:"linear"});
+
+  // shadow texture
+  shadowTex=device.createTexture({size:[SHADOW_SZ,SHADOW_SZ,1],format:"depth32float",
+    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING});
+  shadowView=shadowTex.createView();
+
+  const worldMod=device.createShaderModule({code:worldWGSL});
+  const trajeOutlineMod=device.createShaderModule({code:trajeOutlineWGSL});
+  const shadowMod=device.createShaderModule({code:shadowWGSL});
+  const bloodMod=device.createShaderModule({code:bloodWGSL});
+  const sparkMod=device.createShaderModule({code:sparkWGSL});
+  const gunMod=device.createShaderModule({code:gunWGSL});
+  const postMod=device.createShaderModule({code:postWGSL});
+
+  // ---- world pipeline ----
+  const worldBGL=device.createBindGroupLayout({entries:[
+    {binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},
+    {binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:"depth"}},
+    {binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:"comparison"}},
+  ]});
+  worldPipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[worldBGL]}),
+    vertex:{module:worldMod,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[
+      {shaderLocation:0,offset:0,format:"float32x3"},
+      {shaderLocation:1,offset:12,format:"float32x3"},
+      {shaderLocation:2,offset:24,format:"float32"},
+    ]}]},
+    fragment:{module:worldMod,entryPoint:"fs",targets:[{format:SCENE_FMT}]},
+    primitive:{topology:"triangle-list",cullMode:"back"},
+    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
+  });
+
+  // ---- El Traje outline shell pipeline (front-face culled, pushed hull) ----
+  trajeOutlinePipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[worldBGL]}),
+    vertex:{module:trajeOutlineMod,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[
+      {shaderLocation:0,offset:0,format:"float32x3"},
+      {shaderLocation:1,offset:12,format:"float32x3"},
+      {shaderLocation:2,offset:24,format:"float32"},
+    ]}]},
+    fragment:{module:trajeOutlineMod,entryPoint:"fs",targets:[{format:SCENE_FMT}]},
+    primitive:{topology:"triangle-list",cullMode:"front"},
+    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
+  });
+
+  // ---- shadow pipeline (depth only) ----
+  const shadowBGL=device.createBindGroupLayout({entries:[
+    {binding:0,visibility:GPUShaderStage.VERTEX,buffer:{type:"uniform"}}]});
+  shadowPipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[shadowBGL]}),
+    vertex:{module:shadowMod,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[
+      {shaderLocation:0,offset:0,format:"float32x3"}]}]},
+    primitive:{topology:"triangle-list",cullMode:"none"},
+    depthStencil:{format:"depth32float",depthWriteEnabled:true,depthCompare:"less"},
+  });
+
+  const blend={color:{srcFactor:"src-alpha",dstFactor:"one-minus-src-alpha",operation:"add"},
+               alpha:{srcFactor:"one",dstFactor:"one-minus-src-alpha",operation:"add"}};
+  const addBlend={color:{srcFactor:"src-alpha",dstFactor:"one",operation:"add"},
+                  alpha:{srcFactor:"one",dstFactor:"one",operation:"add"}};
+
+  // ---- blood pipeline (instanced quads, 6 verts) ----
+  bloodPipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[worldBGL]}),
+    vertex:{module:bloodMod,entryPoint:"vs",buffers:[{arrayStride:BLOOD_STRIDE*4,stepMode:"instance",attributes:[
+      {shaderLocation:0,offset:0,format:"float32x3"},   // center
+      {shaderLocation:1,offset:12,format:"float32"},    // size
+      {shaderLocation:2,offset:16,format:"float32"},    // seed
+      {shaderLocation:3,offset:20,format:"float32x3"},  // normal
+    ]}]},
+    fragment:{module:bloodMod,entryPoint:"fs",targets:[{format:SCENE_FMT,blend}]},
+    primitive:{topology:"triangle-list",cullMode:"none"},
+    depthStencil:{format:"depth24plus",depthWriteEnabled:false,depthCompare:"less-equal"},
+  });
+
+  // ---- spark pipeline ----
+  sparkPipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[worldBGL]}),
+    vertex:{module:sparkMod,entryPoint:"vs",buffers:[{arrayStride:SPARK_STRIDE*4,stepMode:"instance",attributes:[
+      {shaderLocation:0,offset:0,format:"float32x3"},  // center
+      {shaderLocation:1,offset:12,format:"float32"},   // size
+      {shaderLocation:2,offset:16,format:"float32"},   // life
+    ]}]},
+    fragment:{module:sparkMod,entryPoint:"fs",targets:[{format:SCENE_FMT,blend:addBlend}]},
+    primitive:{topology:"triangle-list",cullMode:"none"},
+    depthStencil:{format:"depth24plus",depthWriteEnabled:false,depthCompare:"less-equal"},
+  });
+
+  // ---- gun pipeline (own depth, drawn last, cleared depth) ----
+  const gunBGL=device.createBindGroupLayout({entries:[
+    {binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,
+     buffer:{type:"uniform",hasDynamicOffset:true}}]});
+  // Gun draws LAST, straight to the SWAPCHAIN (after the ink post pass), so the
+  // player's anchor is a crisp black-ink revolver with a clean white rim that the
+  // fullscreen threshold/blur can never wash away or merge into black cover.
+  gunPipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[gunBGL]}),
+    vertex:{module:gunMod,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[
+      {shaderLocation:0,offset:0,format:"float32x3"},
+      {shaderLocation:1,offset:12,format:"float32x3"},
+      {shaderLocation:2,offset:24,format:"float32"},
+    ]}]},
+    fragment:{module:gunMod,entryPoint:"fs",targets:[{format:fmt}]},
+    primitive:{topology:"triangle-list",cullMode:"back"},
+    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
+  });
+  // OUTLINE shell: same mesh pushed out along normals, FRONT-face culled so only
+  // the expanded back shell shows — a guaranteed clean white border on every side.
+  gunOutlinePipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[gunBGL]}),
+    vertex:{module:gunMod,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[
+      {shaderLocation:0,offset:0,format:"float32x3"},
+      {shaderLocation:1,offset:12,format:"float32x3"},
+      {shaderLocation:2,offset:24,format:"float32"},
+    ]}]},
+    fragment:{module:gunMod,entryPoint:"fs",targets:[{format:fmt}]},
+    primitive:{topology:"triangle-list",cullMode:"front"},
+    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
+  });
+
+  // ---- post-process pipeline (fullscreen ink pass -> swapchain) ----
+  postBGL=device.createBindGroupLayout({entries:[
+    {binding:0,visibility:GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},
+    {binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:"float"}},
+    {binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:"filtering"}},
+  ]});
+  postPipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[postBGL]}),
+    vertex:{module:postMod,entryPoint:"vs"},
+    fragment:{module:postMod,entryPoint:"fs",targets:[{format:fmt}]},
+    primitive:{topology:"triangle-list"},
+  });
+
+  shadowBG=device.createBindGroup({layout:shadowBGL,entries:[{binding:0,resource:{buffer:uboShadow}}]});
+  gunBG=device.createBindGroup({layout:gunBGL,entries:[
+    {binding:0,resource:{buffer:gunUBO,offset:0,size:160}}]});
+  rebuildWorldBG();
+}
+function rebuildWorldBG(){
+  worldBG=device.createBindGroup({layout:worldPipe.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:uboScene}},
+    {binding:1,resource:shadowView},
+    {binding:2,resource:sampComp},
+  ]});
+}
+
+/* ---------------------------------------------------------------------------
+   PARTICLE / BLOOD POOLS (pre-allocated typed arrays — zero per-frame alloc)
+   ------------------------------------------------------------------------ */
+const BLOOD_STRIDE=8;   // center(3) size(1) seed(1) normal(3)
+const bloodArr=new Float32Array(T.BLOOD_MAX*BLOOD_STRIDE);
+let bloodCount=0, bloodHead=0;   // ring buffer
+let bloodDirty=true;
+
+function addBlood(x,y,z,nx,ny,nz,size,seed){
+  const i=bloodHead*BLOOD_STRIDE;
+  bloodArr[i]=x;bloodArr[i+1]=y;bloodArr[i+2]=z;
+  bloodArr[i+3]=size;bloodArr[i+4]=seed;
+  bloodArr[i+5]=nx;bloodArr[i+6]=ny;bloodArr[i+7]=nz;
+  bloodHead=(bloodHead+1)%T.BLOOD_MAX;
+  if(bloodCount<T.BLOOD_MAX)bloodCount++;
+  bloodDirty=true;
+}
+
+const SPARK_STRIDE=5;   // center(3) size(1) life(1)  + (velocity stored in parallel arrays)
+const sparkArr=new Float32Array(T.SPARK_MAX*SPARK_STRIDE);
+const sparkVel=new Float32Array(T.SPARK_MAX*3);
+const sparkLife=new Float32Array(T.SPARK_MAX);
+let sparkActive=0;
+
+function addSpark(x,y,z,vx,vy,vz,life){
+  if(sparkActive>=T.SPARK_MAX)return;
+  const k=sparkActive++;
+  const i=k*SPARK_STRIDE;
+  sparkArr[i]=x;sparkArr[i+1]=y;sparkArr[i+2]=z;
+  sparkArr[i+3]=0.05+Math.random()*0.04;sparkArr[i+4]=life;
+  sparkVel[k*3]=vx;sparkVel[k*3+1]=vy;sparkVel[k*3+2]=vz;
+  sparkLife[k]=life;
+}
+function updateSparks(dt){
+  let w=0;
+  for(let k=0;k<sparkActive;k++){
+    let L=sparkLife[k]-dt;
+    if(L<=0)continue;
+    sparkLife[k]=L;
+    const si=k*3;
+    sparkVel[si+1]-=28*dt; // gravity on sparks
+    const i=k*SPARK_STRIDE;
+    sparkArr[i]+=sparkVel[si]*dt;
+    sparkArr[i+1]+=sparkVel[si+1]*dt;
+    sparkArr[i+2]+=sparkVel[si+2]*dt;
+    sparkArr[i+4]=L;
+    if(w!==k){ // compact
+      sparkArr.copyWithin(w*SPARK_STRIDE, i, i+SPARK_STRIDE);
+      sparkVel.copyWithin(w*3, si, si+3);
+      sparkLife[w]=L;
+    }
+    w++;
+  }
+  sparkActive=w;
+}
+
+/* ---------------------------------------------------------------------------
+   GUN MESH (procedural revolver, built once; cylinder + chambers animate via
+   per-frame rebuild of only the dynamic transform — mesh verts are static,
+   we transform the whole thing via the model matrix, and recolor chambers by
+   rewriting matIds for loaded/empty each frame).
+   ------------------------------------------------------------------------ */
+// We build gun geometry in LOCAL space; chamber faces get a flag so we can flip
+// their matId (loaded vs empty) each frame cheaply.
+const gunBase=[];     // {verts:[...7], chamber:-1 or index}
+function gpush(a,b,c,d,nx,ny,nz,mat,chamber=-1){
+  const push=(p)=>{gunBase.push({p:[p[0],p[1],p[2]],n:[nx,ny,nz],m:mat,ch:chamber});};
+  push(a);push(b);push(c);push(a);push(c);push(d);
+}
+function gbox(x0,y0,z0,x1,y1,z1,mat,ch=-1){
+  const A=[x0,y0,z0],B=[x1,y0,z0],C=[x1,y0,z1],D=[x0,y0,z1];
+  const E=[x0,y1,z0],F=[x1,y1,z0],G=[x1,y1,z1],H=[x0,y1,z1];
+  gpush(E,H,G,F,0,1,0,mat);gpush(A,B,C,D,0,-1,0,mat);
+  gpush(A,E,F,B,0,0,-1,mat,ch);gpush(D,C,G,H,0,0,1,mat,ch);
+  gpush(A,D,H,E,-1,0,0,mat);gpush(B,F,G,C,1,0,0,mat);
+}
+// barrel (points toward -z, i.e. forward into the scene)
+gbox(-0.05, -0.02, -0.95, 0.05, 0.08, -0.30, 10);   // barrel
+gbox(-0.06, -0.06, -0.35, 0.06, 0.10, -0.05, 10);   // frame/top strap
+// cylinder body
+gbox(-0.11, -0.12, -0.30, 0.11, 0.12, -0.02, 11);   // cylinder block (chambers drawn on front face via separate small boxes)
+// six chamber "faces" arranged in a ring on the front of the cylinder (z=-0.30)
+const chamberFaceIdx=[];
+for(let i=0;i<6;i++){
+  const a=(i/6)*Math.PI*2;
+  const cx=Math.cos(a)*0.065, cy=Math.sin(a)*0.065+(-0.0);
+  const before=gunBase.length;
+  gbox(cx-0.02, cy-0.02+0.0, -0.315, cx+0.02, cy+0.02, -0.305, 12, i); // chamber marker (loaded by default)
+  chamberFaceIdx.push([before,gunBase.length]);
+}
+// grip (angled block below & behind)
+gbox(-0.06, -0.42, 0.02, 0.06, -0.08, 0.26, 14);
+gbox(-0.07, -0.12, -0.02, 0.07, -0.02, 0.12, 10); // trigger guard-ish chunk
+// hammer
+gbox(-0.03, 0.08, 0.02, 0.03, 0.18, 0.10, 10);
+
+// flatten to typed array (static positions/normals; matId we may rewrite per frame)
+const GUN_V=gunBase.length;
+const GUN_MAX_FLOATS=GUN_V*7;
+const gunArr=new Float32Array(GUN_MAX_FLOATS);
+function writeGunArr(){
+  for(let i=0;i<GUN_V;i++){
+    const g=gunBase[i];const o=i*7;
+    gunArr[o]=g.p[0];gunArr[o+1]=g.p[1];gunArr[o+2]=g.p[2];
+    gunArr[o+3]=g.n[0];gunArr[o+4]=g.n[1];gunArr[o+5]=g.n[2];
+    gunArr[o+6]=g.m;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   PLAYER / CAMERA STATE
+   ------------------------------------------------------------------------ */
+const player={
+  pos:V3(0,T.EYE_HEIGHT,0),
+  vel:V3(0,0,0),
+  onGround:true,
+  yaw:Math.PI, pitch:0,   // face DOWN THE ALLEY (+z) at spawn, not the back wall
+  bobPhase:0, bobBlend:0,
+  recoilPitch:0, recoilYaw:0,  // additive camera kick that recovers
+  weaponRise:0,                // gun model vertical offset that settles
+  weaponSwayX:0, weaponSwayY:0,
+  landDip:0,
+  hp:T.PLAYER_HP,
+  dead:false,
+  hitReact:0,     // camera hit-react kick (decays), set when the Traje tags you
+};
+const cam={
+  eye:V3(), fwd:V3(0,0,-1), right:V3(1,0,0), up:V3(0,1,0),
+};
+
+/* ---------------------------------------------------------------------------
+   REVOLVER + RELOAD STATE MACHINE
+   ------------------------------------------------------------------------ */
+const gun={
+  chambers:[true,true,true,true,true,true],  // true=loaded round present
+  loaded:6,
+  fireTimer:0,            // cooldown countdown
+  // reload state
+  reloading:false,
+  rlPhase:"idle",         // "open" | "sweep" | "seat" | "jam" | "close" | "idle"
+  rlPhaseT:0,             // timer within current phase
+  rlIndex:0,              // which chamber we're currently loading (0..5)
+  sweepT:0,               // 0..1 progress of current chamber sweep
+  cylOpen:0,              // 0 closed .. 1 fully swung out (visual)
+  cylSpin:0,              // continuous spin of cylinder for feedback
+  lastSeatPerfect:false,
+};
+function emptyChambersCount(){let n=0;for(let i=0;i<6;i++)if(!gun.chambers[i])n++;return n;}
+function firstEmpty(){for(let i=0;i<6;i++)if(!gun.chambers[i])return i;return -1;}
+
+/* ---- FIRE ---- */
+let fireQueued=false;
+function tryFire(){
+  if(gun.fireTimer>0)return;
+  // If reloading: firing CANCELS the reload, snaps cylinder shut, fires what's loaded.
+  if(gun.reloading){
+    cancelReload();
+    // fall through to fire this same click if a round is chambered
+  }
+  if(gun.loaded<=0){ flashMsg("CLIC",0.25,"#888"); gun.fireTimer=0.18; return; }
+  // consume a loaded chamber (first loaded one)
+  for(let i=0;i<6;i++){ if(gun.chambers[i]){ gun.chambers[i]=false; break; } }
+  gun.loaded--;
+  gun.fireTimer=T.FIRE_COOLDOWN;
+  // recoil kick
+  player.recoilPitch+=T.RECOIL_PITCH;
+  player.recoilYaw+=(Math.random()*2-1)*T.RECOIL_YAW;
+  player.weaponRise+=T.WEAPON_RISE;
+  gun.cylSpin+=Math.PI/3;  // advance cylinder a notch
+  // crosshair flash
+  xhEl.classList.add("recoil");
+  setTimeout(()=>xhEl.classList.remove("recoil"),90);
+  // hitscan
+  doHitscan();
+  syncCylHUD();
+}
+
+/* ---- RELOAD control ---- */
+function startReload(){
+  if(gun.reloading)return;
+  if(gun.loaded>=6){ flashMsg("LLENO",0.3,"#888"); return; }
+  gun.reloading=true;
+  gun.rlPhase="open";
+  gun.rlPhaseT=0;
+  gun.rlIndex=firstEmpty();
+  gun.sweepT=0;
+  rlEl.style.display="block";
+  // position the sweet-spot indicator on the HUD bar once
+  const w=T.RL_SWEET_WIDTH*2*100;             // percent width
+  rlSweet.style.left=((T.RL_SWEET_CENTER-T.RL_SWEET_WIDTH)*100)+"%";
+  rlSweet.style.width=w+"%";
+}
+function cancelReload(){
+  gun.reloading=false;
+  gun.rlPhase="close";
+  gun.rlPhaseT=0;
+  rlEl.style.display="none";
+}
+// the timing input during reload (left-click OR a dedicated key both route here)
+function reloadInput(){
+  if(!gun.reloading)return false;
+  if(gun.rlPhase!=="sweep")return false;        // can only seat during the sweep
+  const t=gun.sweepT;
+  const d=Math.abs(t-T.RL_SWEET_CENTER);
+  if(d<=T.RL_SWEET_WIDTH){
+    // PERFECT — seat instantly, chain to next
+    seatRound(true);
+    return true;
+  } else if(d<=T.RL_TOLERANCE){
+    // within tolerance — seat with delay
+    seatRound(false);
+    return true;
+  } else {
+    // MISS — jam, penalty, retry this chamber
+    gun.rlPhase="jam";
+    gun.rlPhaseT=0;
+    flashMsg("SE TRABÓ",0.3,"#d4111a");
+    return true;
+  }
+}
+function seatRound(perfect){
+  gun.lastSeatPerfect=perfect;
+  gun.rlPhase="seat";
+  gun.rlPhaseT=0;
+  gun.cylSpin+=Math.PI/3;
+  // actual load happens when seat finishes (delay differs perfect vs tolerance)
+}
+function finishSeat(){
+  gun.chambers[gun.rlIndex]=true;
+  gun.loaded++;
+  syncCylHUD();
+  // find next empty
+  const nxt=firstEmpty();
+  if(nxt<0 || gun.loaded>=6){
+    // done — close cylinder
+    gun.reloading=false;
+    gun.rlPhase="close";
+    gun.rlPhaseT=0;
+    rlEl.style.display="none";
+    flashMsg("CARGADO",0.35,"#ddd");
+  } else {
+    gun.rlIndex=nxt;
+    gun.sweepT=0;
+    gun.rlPhase="sweep";
+    gun.rlPhaseT=0;
+  }
+}
+
+/* ---- reload state update (per frame) ---- */
+function updateReload(dt){
+  // continuous cylinder spin damping (visual)
+  gun.cylSpin*=Math.pow(0.0001,dt);
+
+  if(gun.rlPhase==="close"){
+    gun.rlPhaseT+=dt;
+    gun.cylOpen=Math.max(0,1-gun.rlPhaseT/T.RL_CLOSE_TIME);
+    if(gun.rlPhaseT>=T.RL_CLOSE_TIME){gun.cylOpen=0;gun.rlPhase="idle";}
+    return;
+  }
+  if(!gun.reloading){gun.cylOpen=Math.max(0,gun.cylOpen-dt*5);return;}
+
+  if(gun.rlPhase==="open"){
+    gun.rlPhaseT+=dt;
+    gun.cylOpen=Math.min(1,gun.rlPhaseT/T.RL_OPEN_TIME);
+    if(gun.rlPhaseT>=T.RL_OPEN_TIME){
+      gun.cylOpen=1;gun.rlPhase="sweep";gun.sweepT=0;gun.rlPhaseT=0;
+    }
+  } else if(gun.rlPhase==="sweep"){
+    gun.cylOpen=1;
+    gun.sweepT+=dt/T.RL_SWEEP_TIME;
+    if(gun.sweepT>=1){
+      // let it wrap — a passing sweep without input just loops (keeps tension,
+      // but auto-miss penalty if it loops too long to discourage ignoring it)
+      gun.sweepT=0;
+      // soft penalty: a wasted loop costs a tiny jam so skilled > lazy
+      gun.rlPhase="jam"; gun.rlPhaseT=0; flashMsg("...",0.2,"#777");
+    }
+  } else if(gun.rlPhase==="seat"){
+    gun.rlPhaseT+=dt;
+    const delay=gun.lastSeatPerfect?T.RL_PERFECT_CHAIN:T.RL_SEAT_DELAY;
+    if(gun.rlPhaseT>=delay)finishSeat();
+  } else if(gun.rlPhase==="jam"){
+    gun.rlPhaseT+=dt;
+    if(gun.rlPhaseT>=T.RL_JAM_PENALTY){
+      gun.sweepT=0;gun.rlPhase="sweep";gun.rlPhaseT=0;
+    }
+  }
+}
+
+/* ---- HUD sync ---- */
+function syncCylHUD(){
+  for(let i=0;i<6;i++){
+    const e=chamberEls[i];
+    e.className="ch "+(gun.chambers[i]?"l":"e");
+    if(gun.reloading && i===gun.rlIndex && (gun.rlPhase==="sweep"||gun.rlPhase==="jam"))
+      e.classList.add("active");
+  }
+}
+function updateReloadHUD(){
+  if(gun.reloading && gun.rlPhase==="sweep"){
+    rlMk.style.left=(gun.sweepT*100)+"%";
+    rlMk.style.opacity="1";
+  } else if(gun.rlPhase==="jam"){
+    rlMk.style.opacity="0.3";
+  }
+  syncCylHUD();
+}
+
+/* ---------------------------------------------------------------------------
+   HITSCAN — ray from camera through colliders (slab test), nearest hit.
+   ------------------------------------------------------------------------ */
+const _ro=V3(),_rd=V3();
+function doHitscan(){
+  _ro[0]=player.pos[0];_ro[1]=player.pos[1];_ro[2]=player.pos[2];
+  // direction = camera forward (with current recoil already folded into cam.fwd)
+  _rd[0]=cam.fwd[0];_rd[1]=cam.fwd[1];_rd[2]=cam.fwd[2];
+  let bestT=T.BULLET_RANGE, hit=null, hx=0,hy=0,hz=0, hnx=0,hny=0,hnz=0;
+  for(const c of colliders){
+    const r=rayBox(_ro,_rd,c.min,c.max);
+    if(r.hit && r.t<bestT && r.t>0.05){
+      bestT=r.t;hit=c;hx=r.px;hy=r.py;hz=r.pz;hnx=r.nx;hny=r.ny;hnz=r.nz;
+    }
+  }
+  if(!hit)return;
+  // El Traje is the one living target: its collider carries isTraje.
+  if(hit.isTraje){
+    if(!traje.alive)return;              // shots pass through the corpse
+    // FLESH HIT -> red blood only. Heavy red burst off the silhouette + core splat.
+    spawnFleshImpact(hx,hy,hz,hnx,hny,hnz);
+    for(let i=0;i<T.BLOOD_PER_HIT_TRAJE;i++){
+      const a=Math.random()*Math.PI*2, r=Math.random()*0.5;
+      addBlood(hx+Math.cos(a)*r, hy+Math.sin(a)*r*0.6, hz, hnx,hny,hnz,
+               0.10+Math.random()*0.14, Math.random());
+    }
+    // VISIBLE FEEDBACK: flinch/stagger so the player KNOWS the hit landed.
+    traje.flinch=1;
+    traje.hp-=1;
+    if(traje.hp<=0)trajeDeath(hx,hy,hz);
+    return;
+  }
+  // ENVIRONMENT HIT (walls / cover / floor) -> MONOCHROME marks only (chroma≈0).
+  // No red: the ink post-process preserves red-chroma pixels as blood, so world
+  // impacts MUST be grayscale or they'd wrongly read as earned color.
+  spawnEnvImpact(hx,hy,hz,hnx,hny,hnz);
+}
+
+/* ---------------------------------------------------------------------------
+   COMBAT RESOLUTION — player getting hit, player death, Traje death.
+   ------------------------------------------------------------------------ */
+// El Traje tags the player: drop 1 HP, red flash + camera hit-react. Death on 0.
+function hitPlayer(){
+  if(player.dead || !traje.alive)return;
+  player.hp-=T.TRAJE_DMG;
+  flashHit();                       // strong red vignette (the only color)
+  player.hitReact=1;                // camera kick (decays in updateCamera)
+  // a backward/upward camera jolt so the hit is FELT, not just seen
+  player.recoilPitch+=0.05;
+  player.recoilYaw+=(Math.random()*2-1)*0.04;
+  // DIRECTIONAL DAMAGE INDICATOR: aim a red arc at the shooter (El Traje). We take
+  // the world vector from the player to the Traje, then express its bearing RELATIVE
+  // to where the player is looking (yaw) so the arc points to the real screen side.
+  const sx=traje.x+traje.leanDir*T.AI_LEAN_DIST*traje.lean, sz=traje.z;
+  const dx=sx-player.pos[0], dz=sz-player.pos[2];
+  // bearing of the shooter in world space (atan2 with +z forward, +x right)
+  const worldAng=Math.atan2(dx,dz);
+  // player's look bearing: yaw=PI faces +z, so forward bearing = PI - yaw
+  const lookAng=Math.PI-player.yaw;
+  // relative angle (0 = dead ahead, +=right). Degrees for the CSS rotate.
+  dmgDirAngle=(worldAng-lookAng)*180/Math.PI;
+  dmgDirFade=1;
+  if(player.hp<=0){ player.hp=0; playerDeath(); }
+}
+let dmgDirFade=0, dmgDirAngle=0;
+let deathT=0;                       // >0 while the death screen holds before reset
+function playerDeath(){
+  if(player.dead)return;
+  player.dead=true; deathT=0;
+  flashMsg("ESTÁS MUERTO — ENTER",1e9,"#d4111a");
+}
+// player killed El Traje: satisfying drop + a pool of blood, encounter won.
+function trajeDeath(hx,hy,hz){
+  traje.alive=false; traje.deathT=0;
+  // a burst of blood at the kill + a spreading pool at the feet
+  for(let i=0;i<40;i++){
+    const a=Math.random()*Math.PI*2, r=Math.random()*0.9;
+    addBlood(hx+Math.cos(a)*r, hy-Math.random()*1.2, hz+Math.sin(a)*r*0.4,
+             0,0,1, 0.12+Math.random()*0.2, Math.random());
+  }
+  for(let i=0;i<30;i++){
+    const a=Math.random()*Math.PI*2, r=Math.random()*1.3;
+    addBlood(traje.x+Math.cos(a)*r, 0.01, traje.z+Math.sin(a)*r,
+             0,1,0, 0.22+Math.random()*0.3, Math.random());   // floor pool
+  }
+  for(let i=0;i<14;i++){
+    addSpark(hx,hy,hz,(Math.random()*2-1)*3,Math.random()*4,(Math.random()*2-1)*3,0.2+Math.random()*0.2);
+  }
+  // shrink the collider to nothing so it stops occluding / blocking shots
+  trajeCol.min[0]=trajeCol.min[1]=trajeCol.min[2]=0;
+  trajeCol.max[0]=trajeCol.max[1]=trajeCol.max[2]=0;
+  flashMsg("EL TRAJE CAYÓ — ENTER",1e9,"#d4111a");
+}
+// ray vs AABB, returns entry t + face normal + point
+const _rr={hit:false,t:0,px:0,py:0,pz:0,nx:0,ny:0,nz:0};
+function rayBox(o,d,mn,mx){
+  let tmin=-Infinity,tmax=Infinity,nx=0,ny=0,nz=0;
+  // X
+  for(let a=0;a<3;a++){
+    const inv=1/(a===0?d[0]:a===1?d[1]:d[2]);
+    const oo=o[a], mnA=mn[a], mxA=mx[a];
+    let t1=(mnA-oo)*inv, t2=(mxA-oo)*inv, sgn=-1;
+    if(t1>t2){const tmp=t1;t1=t2;t2=tmp;sgn=1;}
+    if(t1>tmin){tmin=t1;nx=a===0?sgn:0;ny=a===1?sgn:0;nz=a===2?sgn:0;}
+    if(t2<tmax)tmax=t2;
+    if(tmin>tmax){_rr.hit=false;return _rr;}
+  }
+  if(tmin<0){_rr.hit=false;return _rr;}
+  _rr.hit=true;_rr.t=tmin;
+  _rr.px=o[0]+d[0]*tmin;_rr.py=o[1]+d[1]*tmin;_rr.pz=o[2]+d[2]*tmin;
+  _rr.nx=nx;_rr.ny=ny;_rr.nz=nz;
+  return _rr;
+}
+
+// Scatter decals across the impact's surface plane. `red` picks the decal MATERIAL:
+//   red=true  -> FLESH: arterial-red blood (seed in [0,1), the only color).
+//   red=false -> ENVIRONMENT: monochrome ink chip (seed negated -> gray in shader).
+// Design rule: red blood is EARNED and only comes from flesh; world impacts are
+// grayscale (chroma 0) so the ink post-process never colors them.
+function spawnDecals(x,y,z,nx,ny,nz,count,spread,baseSize,sizeJit,red){
+  // tangent basis for in-plane scatter (reused math; no per-frame alloc of arrays)
+  let ux=0,uy=1,uz=0;
+  if(Math.abs(ny)>0.9){ux=1;uy=0;uz=0;}
+  let tx=uy*nz-uz*ny, ty=uz*nx-ux*nz, tz=ux*ny-uy*nx;
+  const tl=Math.hypot(tx,ty,tz)||1;tx/=tl;ty/=tl;tz/=tl;
+  let bx=ny*tz-nz*ty, by=nz*tx-nx*tz, bz=nx*ty-ny*tx;
+  for(let i=0;i<count;i++){
+    const r=Math.random()*spread;
+    const a=Math.random()*Math.PI*2;
+    const ca=Math.cos(a)*r, sa=Math.sin(a)*r;
+    const px=x+tx*ca+bx*sa, py=y+ty*ca+by*sa, pz=z+tz*ca+bz*sa;
+    const size=baseSize+Math.random()*sizeJit;
+    // seed sign is the material flag: negative => grayscale env chip in the shader.
+    const seed=red?Math.random():-(0.001+Math.random());
+    addBlood(px,py,pz,nx,ny,nz,size,seed);
+  }
+}
+// FLESH impact: red blood splatter + core splat + a debris puff of (mono) sparks.
+function spawnFleshImpact(x,y,z,nx,ny,nz){
+  spawnDecals(x,y,z,nx,ny,nz,T.BLOOD_PER_HIT_DUMMY,0.55,0.10,0.14,true);
+  addBlood(x,y,z,nx,ny,nz,0.22+Math.random()*0.08,Math.random());   // core red splat
+  for(let i=0;i<10;i++){
+    const sp=2+Math.random()*4;
+    addSpark(x,y,z, nx*sp+(Math.random()*2-1)*2, ny*sp+Math.random()*3+1, nz*sp+(Math.random()*2-1)*2, 0.18+Math.random()*0.15);
+  }
+}
+// ENVIRONMENT impact: NO red. Grayscale ink chips (persistent) + a monochrome
+// dust/chip puff of sparks. Chroma==0, so the ink post-process keeps it gray.
+function spawnEnvImpact(x,y,z,nx,ny,nz){
+  spawnDecals(x,y,z,nx,ny,nz,T.BLOOD_PER_HIT_WALL,0.35,0.05,0.06,false);
+  // a small core scuff (gray), seed negative => monochrome in the shader
+  addBlood(x,y,z,nx,ny,nz,0.09+Math.random()*0.06,-(0.001+Math.random()));
+  for(let i=0;i<6;i++){
+    const sp=2+Math.random()*4;
+    addSpark(x,y,z, nx*sp+(Math.random()*2-1)*2, ny*sp+Math.random()*3+1, nz*sp+(Math.random()*2-1)*2, 0.18+Math.random()*0.15);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   INPUT
+   ------------------------------------------------------------------------ */
+const keys=Object.create(null);
+let pointerLocked=false;
+
+startEl.addEventListener("click",async()=>{
+  const ok=await ensureBoot();
+  if(!ok)return;
+  try{await cvs.requestPointerLock();}catch(e){}
+});
+document.addEventListener("pointerlockchange",()=>{
+  pointerLocked=(document.pointerLockElement===cvs);
+  startEl.style.display=pointerLocked?"none":"flex";
+});
+document.addEventListener("mousemove",(e)=>{
+  if(!pointerLocked)return;
+  player.yaw   -= e.movementX*T.MOUSE_SENS;
+  player.pitch -= e.movementY*T.MOUSE_SENS;
+  const lim=Math.PI/2-0.05;
+  if(player.pitch>lim)player.pitch=lim;
+  if(player.pitch<-lim)player.pitch=-lim;
+});
+document.addEventListener("mousedown",(e)=>{
+  if(!pointerLocked)return;
+  if(player.dead)return;         // no firing/reload input while dead; ENTER to restart
+  if(e.button===0){
+    // LEFT-CLICK is contextual:
+    //  - mid-reload sweep -> it's the SEAT (rhythm) input for the current chamber.
+    //  - otherwise         -> fire.
+    if(gun.reloading){
+      reloadInput();           // seat / jam judging (ignored unless in sweep phase)
+    } else {
+      tryFire();
+    }
+  } else if(e.button===2){
+    // RIGHT-CLICK = commit-to-fire: snaps the cylinder shut and shoots whatever
+    // is loaded (e.g. 3 of 6). This is the cancelable-reload "bail out" action.
+    tryFire();
+  }
+});
+// no browser context menu during play (right-click is a game input)
+window.addEventListener("contextmenu",(e)=>{ if(pointerLocked)e.preventDefault(); });
+document.addEventListener("keydown",(e)=>{
+  const k=e.code;
+  keys[k]=true;
+  // DEBUG overlay toggle — works whether or not the mouse is locked, so you can
+  // read numbers off the screen even if the 3D is black or you're at the menu.
+  if(k==="Backquote"){ dbg.on=!dbg.on; dbgEl.style.display=dbg.on?"block":"none";
+    if(!dbg.on)dbgEl.textContent=""; e.preventDefault(); return; }
+  if(!pointerLocked)return;
+  if(k==="Enter"){resetEncounter();return;}   // works even while dead (restart)
+  if(player.dead)return;                        // other game inputs frozen on death
+  if(k==="KeyR")startReload();
+  if(k==="Space" && player.onGround){ player.vel[1]=T.JUMP_VEL; player.onGround=false; }
+  // allow a dedicated reload-timing key too (F) for players who prefer it
+  if(k==="KeyF" && gun.reloading && gun.rlPhase==="sweep")reloadInput();
+});
+document.addEventListener("keyup",(e)=>{keys[e.code]=false;});
+
+function resetEncounter(){
+  player.pos[0]=0;player.pos[1]=T.EYE_HEIGHT;player.pos[2]=0;
+  player.vel[0]=player.vel[1]=player.vel[2]=0;
+  // SPAWN FACES DOWN THE ALLEY (+z). yaw=PI makes camera-forward +z so the
+  // playable corridor (and El Traje at +z) is visible immediately, not the
+  // back wall at z=-4 behind the player.
+  player.yaw=Math.PI;player.pitch=0;
+  player.hp=T.PLAYER_HP;player.dead=false;player.hitReact=0;deathT=0;
+  hitFade=0;dmgDirFade=0;hitEl.style.opacity=0;dmgDirEl.style.opacity=0;
+  gun.chambers=[true,true,true,true,true,true];gun.loaded=6;
+  gun.reloading=false;gun.rlPhase="idle";gun.cylOpen=0;
+  bloodCount=0;bloodHead=0;bloodDirty=true;sparkActive=0;
+  for(const d of dummies)d.hp=240;
+  resetTraje();
+  rlEl.style.display="none";
+  syncCylHUD();
+  flashMsg("RECARGA EL CALLEJÓN",0.6,"#d4111a");
+}
+
+/* ---------------------------------------------------------------------------
+   PLAYER MOVEMENT with WEIGHT  (accel/inertia, gravity, AABB ground+wall collide)
+   ------------------------------------------------------------------------ */
+const PLAYER_R=0.35;   // capsule radius for wall collision
+function updateMovement(dt){
+  // desired horizontal move dir in world space from yaw
+  const sinY=Math.sin(player.yaw), cosY=Math.cos(player.yaw);
+  // forward (−z when yaw 0) and right
+  const fx=-sinY, fz=-cosY;      // forward
+  const rx= cosY, rz=-sinY;      // right
+  let ix=0,iz=0;
+  if(keys["KeyW"]){ix+=fx;iz+=fz;}
+  if(keys["KeyS"]){ix-=fx;iz-=fz;}
+  if(keys["KeyD"]){ix+=rx;iz+=rz;}
+  if(keys["KeyA"]){ix-=rx;iz-=rz;}
+  const il=Math.hypot(ix,iz);
+  const sprint=keys["ShiftLeft"]||keys["ShiftRight"];
+  const maxV=sprint?T.SPRINT_MAX:T.MOVE_MAX;
+  if(il>0){ix/=il;iz/=il;}
+
+  const accel=player.onGround?T.MOVE_ACCEL:T.AIR_ACCEL;
+  // accelerate toward desired velocity (inertia)
+  if(il>0){
+    player.vel[0]+=ix*accel*dt;
+    player.vel[2]+=iz*accel*dt;
+    // clamp horizontal speed
+    const hs=Math.hypot(player.vel[0],player.vel[2]);
+    if(hs>maxV){const s=maxV/hs;player.vel[0]*=s;player.vel[2]*=s;}
+  } else if(player.onGround){
+    // friction decel (heavy but not instant)
+    const hs=Math.hypot(player.vel[0],player.vel[2]);
+    if(hs>0){
+      const drop=Math.min(hs,T.GROUND_FRICTION*dt);
+      const s=(hs-drop)/hs;
+      player.vel[0]*=s;player.vel[2]*=s;
+    }
+  }
+  // gravity
+  player.vel[1]-=T.GRAVITY*dt;
+
+  // integrate with simple swept-axis AABB collision vs colliders
+  moveAxis(0,player.vel[0]*dt);
+  moveAxis(2,player.vel[2]*dt);
+  const wasAir=!player.onGround;
+  moveAxisY(player.vel[1]*dt, wasAir);
+}
+const FLOOR_Y=0.0;     // top of the ground slab (vertical rest handled explicitly)
+function collidesAt(px,py,pz){
+  // player as a vertical capsule approximated by an AABB.
+  // feet sit a touch ABOVE the floor so the ground slab never catches us as a wall.
+  const feet=py-T.EYE_HEIGHT;           // world-space foot height
+  const minY=feet+0.08, maxY=py-0.02;
+  for(const c of colliders){
+    if(c.mat===4)continue; // allow brushing the dummy (feel) — hitscan handles damage
+    if(c.mat===0)continue; // ground slab: vertical rest is handled by the floor height check
+    if(px+PLAYER_R> c.min[0] && px-PLAYER_R< c.max[0] &&
+       pz+PLAYER_R> c.min[2] && pz-PLAYER_R< c.max[2] &&
+       maxY> c.min[1] && minY< c.max[1]) return true;
+  }
+  return false;
+}
+function moveAxis(axis,amt){
+  const p=[player.pos[0],player.pos[1],player.pos[2]];
+  p[axis]+=amt;
+  if(!collidesAt(p[0],p[1],p[2])){player.pos[axis]+=amt;}
+  else{ // stop that axis
+    if(axis===0)player.vel[0]=0; else player.vel[2]=0;
+  }
+}
+function moveAxisY(amt,wasAir){
+  let ny=player.pos[1]+amt;
+  const floorEye=FLOOR_Y+T.EYE_HEIGHT;   // eye height when standing on the ground
+  // step/ledge collision vs cover geometry (crates etc. the player can't pass through)
+  if(collidesAt(player.pos[0],ny,player.pos[2]) && amt>0){
+    // bumped head on something above -> stop upward
+    ny=player.pos[1]; player.vel[1]=0;
+  }
+  // ground: the player never sinks below the floor eye-height
+  if(ny<=floorEye){
+    if(wasAir){ player.landDip=T.LAND_KICK*Math.min(1,Math.abs(player.vel[1])/8); }
+    ny=floorEye; player.vel[1]=0; player.onGround=true;
+  } else {
+    player.onGround=false;
+  }
+  player.pos[1]=ny;
+}
+
+/* ---------------------------------------------------------------------------
+   CAMERA assembly (recoil recovery, bob, sway, land dip)
+   ------------------------------------------------------------------------ */
+function updateCamera(dt){
+  // recoil recovers toward 0 (heavy settle)
+  player.recoilPitch-=player.recoilPitch*Math.min(1,T.RECOIL_RECOVER*dt);
+  player.recoilYaw  -=player.recoilYaw  *Math.min(1,T.RECOIL_RECOVER*dt);
+  player.weaponRise -=player.weaponRise *Math.min(1,T.WEAPON_SETTLE*dt);
+  player.landDip    -=player.landDip    *Math.min(1,10*dt);
+  player.hitReact   -=player.hitReact   *Math.min(1,9*dt);   // getting-tagged camera jolt decays
+
+  // HEAVY weight-sway driven by horizontal speed. Low frequency, high inertia.
+  // The vertical component is kept tiny and runs at the SAME (low) frequency as the
+  // lateral sway — no doubled "pogo" bounce. Motion reads as shifting bodyweight
+  // foot-to-foot, not as a Minecraft bob. bobBlend eases it in/out smoothly.
+  const hs=Math.hypot(player.vel[0],player.vel[2]);
+  const moveAmt=Math.min(1,hs/T.MOVE_MAX);
+  player.bobBlend+=(moveAmt-player.bobBlend)*Math.min(1,5*dt);   // slower ease = heavier
+  if(player.onGround)player.bobPhase+=dt*T.BOB_FREQ*Math.PI*2*(0.7+moveAmt*0.5);
+  // vertical: tiny, single-frequency, |sin| so weight settles each step (no bounce up)
+  const bobV=-Math.abs(Math.sin(player.bobPhase))*T.BOB_AMP_V*player.bobBlend;
+  const bobH=Math.sin(player.bobPhase)*T.BOB_AMP_H*player.bobBlend;
+
+  // weapon sway lags the look (inertia)
+  player.weaponSwayX+=((-player.recoilYaw*4)-player.weaponSwayX)*Math.min(1,6*dt);
+  player.weaponSwayY+=((player.recoilPitch*2)-player.weaponSwayY)*Math.min(1,6*dt);
+
+  // final camera basis — hit-react adds a sharp downward/sideways jolt on top
+  const hitJolt=player.hitReact;
+  const pitch=player.pitch+player.recoilPitch - player.landDip - hitJolt*0.10;
+  const yaw=player.yaw+player.recoilYaw + Math.sin(hitJolt*34)*hitJolt*0.03;
+  const cp=Math.cos(pitch),sp=Math.sin(pitch),cy=Math.cos(yaw),sy=Math.sin(yaw);
+  cam.fwd[0]=-sy*cp; cam.fwd[1]=sp; cam.fwd[2]=-cy*cp;
+  // right & up
+  cam.right[0]=cy;cam.right[1]=0;cam.right[2]=-sy;
+  vcross(cam.up,cam.fwd,cam.right); // note order gives up-ish; normalize
+  // eye position with bob offset (bob applied along right/up)
+  cam.eye[0]=player.pos[0]+cam.right[0]*bobH;
+  cam.eye[1]=player.pos[1]+bobV - player.landDip*0.3;
+  cam.eye[2]=player.pos[2]+cam.right[2]*bobH;
+}
+
+/* ---------------------------------------------------------------------------
+   RENDER
+   ------------------------------------------------------------------------ */
+const viewProj=new Float32Array(16);
+const view=new Float32Array(16);
+const proj=new Float32Array(16);
+const lightVP=new Float32Array(16);
+const lView=new Float32Array(16);
+const lProj=new Float32Array(16);
+const ctr=V3();
+const lightDir=V3(); vnorm(lightDir,V3(-0.55,-0.85,-0.35)); // hard key light, high & raking
+const lEye=V3(), lCtr=V3(18,0,28), lUp=V3(0,1,0);
+
+let depthReady=false;
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,1.5);
+  const w=Math.max(2,Math.floor(cvs.clientWidth*dpr));
+  const h=Math.max(2,Math.floor(cvs.clientHeight*dpr));
+  if(cvs.width===w&&cvs.height===h&&depthTex)return;
+  cvs.width=w;cvs.height=h;
+  if(depthTex)depthTex.destroy();
+  depthTex=device.createTexture({size:[w,h,1],format:"depth24plus",
+    usage:GPUTextureUsage.RENDER_ATTACHMENT});
+  // offscreen scene color target (rendered to, then read by the post pass)
+  if(sceneTex)sceneTex.destroy();
+  sceneTex=device.createTexture({size:[w,h,1],format:SCENE_FMT,
+    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING});
+  sceneView=sceneTex.createView();
+  // post bind group references the (new) scene view — rebuild it on resize
+  if(postPipe){
+    postBG=device.createBindGroup({layout:postBGL,entries:[
+      {binding:0,resource:{buffer:postUBO}},
+      {binding:1,resource:sceneView},
+      {binding:2,resource:sampLin},
+    ]});
+  }
+  depthReady=true;
+}
+window.addEventListener("resize",()=>{if(device)resize();});
+
+let timeAcc=0;
+function render(dt){
+  timeAcc+=dt;
+  // ---- matrices ----
+  const asp=cvs.width/cvs.height;
+  m4persp(proj,1.15,asp,0.05,200);
+  ctr[0]=cam.eye[0]+cam.fwd[0];ctr[1]=cam.eye[1]+cam.fwd[1];ctr[2]=cam.eye[2]+cam.fwd[2];
+  m4look(view,cam.eye,ctr,lUp);
+  m4mul(viewProj,proj,view);
+
+  // ---- light / shadow matrices (ortho covering the alley) ----
+  // position the light far along -dir from alley center
+  const cx=0,cy=0,cz=28;
+  lEye[0]=cx-lightDir[0]*40;lEye[1]=cy-lightDir[1]*40;lEye[2]=cz-lightDir[2]*40;
+  lCtr[0]=cx;lCtr[1]=cy;lCtr[2]=cz;
+  m4look(lView,lEye,lCtr,lUp);
+  m4ortho(lProj,-14,14,-16,16,0.1,90);
+  m4mul(lightVP,lProj,lView);
+
+  // ---- upload scene uniforms ----
+  sceneData.set(viewProj,0);
+  sceneData.set(lightVP,16);
+  sceneData[32]=lightDir[0];sceneData[33]=lightDir[1];sceneData[34]=lightDir[2];sceneData[35]=0;
+  sceneData[36]=cam.eye[0];sceneData[37]=cam.eye[1];sceneData[38]=cam.eye[2];sceneData[39]=0;
+  // params.z = El Traje outline-shell normal push (world units). The world shader
+  // ignores params.z, so this only affects the figure's inverted-hull outline.
+  sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=0.045;sceneData[43]=0;
+  device.queue.writeBuffer(uboScene,0,sceneData);
+  shadowData.set(lightVP,0);
+  device.queue.writeBuffer(uboShadow,0,shadowData);
+
+  // ---- upload El Traje dynamic mesh (baked at its current leaned world pos) ----
+  device.queue.writeBuffer(trajeVB,0,trajeArr);
+
+  // ---- upload dynamic buffers ----
+  if(bloodDirty){
+    device.queue.writeBuffer(bloodVB,0,bloodArr,0,bloodCount*BLOOD_STRIDE);
+    bloodDirty=false;
+  }
+  if(sparkActive>0)
+    device.queue.writeBuffer(sparkVB,0,sparkArr,0,sparkActive*SPARK_STRIDE);
+
+  // ---- gun model matrix + chamber colors ----
+  updateGun();
+
+  // ---- per-frame debug counters (reset; no allocation) ----
+  dbg.drawCalls=0; dbg.mainPassRan=0;
+  dbg.worldVerts=worldVertCount; dbg.bloodInst=bloodCount; dbg.sparkInst=sparkActive;
+  dbg.cw=cvs.width; dbg.ch=cvs.height; dbg.frames++;
+
+  const enc=device.createCommandEncoder();
+
+  // 1) SHADOW PASS
+  {
+    const pass=enc.beginRenderPass({colorAttachments:[],
+      depthStencilAttachment:{view:shadowView,depthClearValue:1,
+        depthLoadOp:"clear",depthStoreOp:"store"}});
+    pass.setPipeline(shadowPipe);
+    pass.setBindGroup(0,shadowBG);
+    pass.setVertexBuffer(0,worldVB);
+    pass.draw(worldVertCount); dbg.drawCalls++;
+    // El Traje casts a shadow too (same depth-only pipeline, dynamic VB)
+    pass.setVertexBuffer(0,trajeVB);
+    pass.draw(TRAJE_V); dbg.drawCalls++;
+    pass.end();
+  }
+
+  // 2) MAIN PASS (world + blood + sparks) -> OFFSCREEN scene color target.
+  // Clear to PAPER WHITE: anything the geometry doesn't cover reads as bright
+  // paper, not a dark void. (The post pass will keep it white.)
+  const texView=ctx.getCurrentTexture().createView();
+  const depthView=depthTex.createView();
+  {
+    const pass=enc.beginRenderPass({
+      colorAttachments:[{view:sceneView,clearValue:{r:0.95,g:0.95,b:0.95,a:1},
+        loadOp:"clear",storeOp:"store"}],
+      depthStencilAttachment:{view:depthView,depthClearValue:1,
+        depthLoadOp:"clear",depthStoreOp:"store"}});
+    // world
+    pass.setPipeline(worldPipe);
+    pass.setBindGroup(0,worldBG);
+    pass.setVertexBuffer(0,worldVB);
+    pass.draw(worldVertCount); dbg.drawCalls++; dbg.mainPassRan=1;
+    // El Traje: WHITE OUTLINE SHELL first (front-culled pushed hull) so the figure
+    // always carries a clean paper-white silhouette that pops from black cover...
+    pass.setVertexBuffer(0,trajeVB);
+    if(traje.alive){
+      pass.setPipeline(trajeOutlinePipe);
+      pass.setBindGroup(0,worldBG);
+      pass.draw(TRAJE_V); dbg.drawCalls++;
+    }
+    // ...then the black-ink figure body on top (same world shader, mats 4/5).
+    pass.setPipeline(worldPipe);
+    pass.setBindGroup(0,worldBG);
+    pass.draw(TRAJE_V); dbg.drawCalls++;
+    // blood decals (the only color)
+    if(bloodCount>0){
+      pass.setPipeline(bloodPipe);
+      pass.setBindGroup(0,worldBG);
+      pass.setVertexBuffer(0,bloodVB);
+      pass.draw(6,bloodCount); dbg.drawCalls++;
+    }
+    // sparks
+    if(sparkActive>0){
+      pass.setPipeline(sparkPipe);
+      pass.setBindGroup(0,worldBG);
+      pass.setVertexBuffer(0,sparkVB);
+      pass.draw(6,sparkActive); dbg.drawCalls++;
+    }
+    pass.end();
+  }
+
+  // 3) POST PASS — the graphic-novel ink pass. Reads the offscreen scene color,
+  //    thresholds luminance to white paper / black ink with a halftone transition
+  //    band + print grain, preserves blood red, writes to the SWAPCHAIN.
+  // frame counter (integer) drives deterministic grain; wrapped to stay precise.
+  postData[0]=dbg.frames%4096;
+  postData[1]=1.0/cvs.width;
+  postData[2]=1.0/cvs.height;
+  postData[3]=timeAcc;
+  device.queue.writeBuffer(postUBO,0,postData);
+  {
+    const pass=enc.beginRenderPass({
+      colorAttachments:[{view:texView,clearValue:{r:0,g:0,b:0,a:1},
+        loadOp:"clear",storeOp:"store"}]});
+    pass.setPipeline(postPipe);
+    pass.setBindGroup(0,postBG);
+    pass.draw(3); dbg.drawCalls++;
+    pass.end();
+  }
+
+  // 4) GUN PASS — drawn LAST, straight onto the inked swapchain, so the revolver
+  //    is a crisp always-readable anchor (black ink body + clean white rim) that
+  //    the fullscreen ink threshold/blur can never wash away or merge into black.
+  //    Its own fresh depth guarantees it composites on top of the world.
+  {
+    const pass=enc.beginRenderPass({
+      colorAttachments:[{view:texView,loadOp:"load",storeOp:"store"}],
+      depthStencilAttachment:{view:depthView,depthClearValue:1,
+        depthLoadOp:"clear",depthStoreOp:"store"}});
+    pass.setVertexBuffer(0,gunVB);
+    // 4a) WHITE OUTLINE SHELL (uniform slice @256, outline=1, front-face culled)
+    pass.setPipeline(gunOutlinePipe);
+    pass.setBindGroup(0,gunBG,[256]);
+    pass.draw(GUN_V); dbg.drawCalls++;
+    // 4b) BLACK-INK BODY on top (uniform slice @0, outline=0, back-face culled)
+    pass.setPipeline(gunPipe);
+    pass.setBindGroup(0,gunBG,[0]);
+    pass.draw(GUN_V); dbg.drawCalls++;
+    pass.end();
+  }
+
+  device.queue.submit([enc.finish()]);
+
+  // refresh the debug overlay (only does DOM work when the overlay is ON)
+  updateDebugOverlay();
+}
+
+/* gun: build model matrix in VIEW space so it hangs in front of camera.
+   We render the gun with its own MVP = proj * gunView, where gunView places it
+   relative to the camera (identity view, offset model). */
+const gunModel=new Float32Array(16);
+const gunMVP=new Float32Array(16);
+const gunProj=new Float32Array(16);
+const gunData=new Float32Array(16+16+4+4);
+function updateGun(){
+  // rewrite chamber matIds: loaded chambers bright, empty chambers black
+  for(let i=0;i<6;i++){
+    const [a,b]=chamberFaceIdx[i];
+    const mat=gun.chambers[i]?12:13;
+    for(let v=a;v<b;v++)gunBase[v].m=mat;
+  }
+  writeGunArr();
+  device.queue.writeBuffer(gunVB,0,gunArr);
+
+  // model transform: base position in front of camera, plus recoil rise, sway,
+  // bob, and cylinder swing-out during reload.
+  m4id(gunModel);
+  // place: x right, y down a bit, z forward (negative)
+  const px= 0.16 + player.weaponSwayX*0.5;
+  const py= -0.22 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
+            - player.weaponSwayY*0.4;
+  const pz= -0.55 + player.weaponRise*0.3;
+  // apply a little pitch from recoil to tilt the muzzle up
+  const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3;
+  const ct=Math.cos(-tilt),st=Math.sin(-tilt);
+  // rotation about X (pitch) baked into model
+  gunModel[5]=ct;gunModel[6]=st;gunModel[9]=-st;gunModel[10]=ct;
+  gunModel[12]=px;gunModel[13]=py;gunModel[14]=pz;
+
+  // cylinder swing-out: when reloading, tilt the whole gun & "open" feel.
+  // (Represented by a yaw tilt proportional to cylOpen for readability.)
+  const openYaw=gun.cylOpen*0.5;
+  const cyA=Math.cos(openYaw),syA=Math.sin(openYaw);
+  // compose a yaw rotation into the model (about Y)
+  const m00=gunModel[0],m02=gunModel[8],m20=gunModel[2],m22=gunModel[10];
+  gunModel[0]=m00*cyA+m02*syA; gunModel[8]=-m00*syA+m02*cyA;
+  // (kept lightweight; full matrix compose would be overkill here)
+
+  // projection for the gun (narrower FOV so it reads big & heavy)
+  m4persp(gunProj,0.9,cvs.width/cvs.height,0.01,10);
+  m4mul(gunMVP,gunProj,gunModel);
+
+  gunData.set(gunMVP,0);
+  gunData.set(gunModel,16);
+  gunData[32]=lightDir[0];gunData[33]=lightDir[1];gunData[34]=lightDir[2];gunData[35]=0;
+  gunData[36]=timeAcc;
+  // BODY slice @0: outline=0
+  gunData[37]=0.0; gunData[38]=0.0;
+  device.queue.writeBuffer(gunUBO,0,gunData);
+  // OUTLINE slice @256: outline=1, push amount (local units) for the white shell
+  gunData[37]=1.0; gunData[38]=0.012;
+  device.queue.writeBuffer(gunUBO,256,gunData);
+}
+
+/* ---------------------------------------------------------------------------
+   HUD helpers
+   ------------------------------------------------------------------------ */
+let hitFade=0, msgFade=0, msgHold=0;
+function flashHit(){hitFade=1;}
+function flashMsg(text,hold,color){
+  msgEl.textContent=text;msgEl.style.color=color||"#ddd";
+  msgFade=1;msgHold=hold;
+}
+function updateHUD(dt){
+  if(hitFade>0){hitFade=Math.max(0,hitFade-dt*2.4);   // lingers a touch longer = brutal
+    hitEl.style.opacity=hitFade;
+    // strong red vignette: dark red edges driving well inward on a hard hit
+    const a=hitFade*0.85;
+    hitEl.style.background="radial-gradient(ellipse at center,rgba(150,0,0,0.0) 28%,rgba(190,0,0,"+(a*0.55)+") 62%,rgba(210,0,0,"+a+") 100%)";}
+  // directional damage indicator fades with the flash; angle set in hitPlayer()
+  if(dmgDirFade>0){dmgDirFade=Math.max(0,dmgDirFade-dt*1.6);
+    dmgDirEl.style.opacity=dmgDirFade;
+    dmgDirEl.style.transform="translate(-50%,-50%) rotate("+dmgDirAngle+"deg)";}
+  if(msgHold>0){msgHold-=dt;}
+  else if(msgFade>0){msgFade=Math.max(0,msgFade-dt*2);}
+  msgEl.style.opacity=msgFade;
+  updateReloadHUD();
+}
+
+/* ---------------------------------------------------------------------------
+   MAIN LOOP
+   ------------------------------------------------------------------------ */
+let last=0, started=false;
+function frame(now){
+  requestAnimationFrame(frame);
+  if(!device)return;
+  let dt=(now-last)/1000; last=now;
+  if(!(dt>0))dt=0.016;
+  if(dt>0.05)dt=0.05;   // clamp big hitches
+
+  if(pointerLocked && !player.dead){
+    if(gun.fireTimer>0)gun.fireTimer-=dt;
+    updateMovement(dt);
+    updateReload(dt);
+    updateTraje(dt);
+  } else if(pointerLocked && player.dead){
+    // frozen on death: let the corpse/blood settle visually, wait for ENTER.
+    deathT+=dt;
+    updateTraje(dt);     // keeps the Traje mesh baked (idle) — cheap, no fire while player.dead
+  }
+  updateCamera(dt);
+  updateSparks(dt);
+  updateHUD(dt);
+  resize();
+  render(dt);
+}
+
+/* ---------------------------------------------------------------------------
+   VERIFICATION HOOK (art-director capture only — NOT gameplay).
+   Lets the Playwright harness pose the camera on El Traje and guarantee a red
+   blood splatter in frame so we can judge figure form, rim, and blood-red. This
+   touches no FSM / movement / weapon state; it only reads positions and writes a
+   decal + camera transform for the screenshot.
+   ------------------------------------------------------------------------ */
+// READ-ONLY live state probe for the capture harness (no gameplay mutation).
+window.__peek = function(){
+  return {
+    px:+player.pos[0].toFixed(2), py:+player.pos[1].toFixed(2), pz:+player.pos[2].toFixed(2),
+    yaw:+player.yaw.toFixed(2), pitch:+player.pitch.toFixed(2),
+    loaded:gun.loaded, hp:player.hp,
+    trajeX:+traje.x.toFixed(2), trajeZ:+traje.z.toFixed(2),
+    trajeAlive:traje.alive, trajeState:traje.state,
+    trajeLean:+traje.lean.toFixed(2), trajeCanSee:traje.canSee,
+  };
+};
+window.__noir_dbg = {
+  trajePos(){ return { x: traje.x, z: traje.z, alive: traje.alive }; },
+  // Put El Traje in a clean, cover-free spot standing fully exposed and lit, then
+  // pose the camera a few units in front at eye level — a portrait pose to judge
+  // the hatted silhouette + white rim. (Verification only; no FSM/gameplay change.)
+  poseOnTraje(dist=4.2){
+    const tx=-2.0, tz=8.0;              // near the LIT (+x-facing) wall so the dark
+    traje.x=tx; traje.z=tz; traje.lean=0; traje.flinch=0; traje.state="idle"; traje.stateT=0;
+    writeTrajeArr(tx, tz);              // re-bake the mesh at the clean pose
+    updateTrajeCollider(0);
+    // stand off to the +x side and look back toward the figure so it is framed
+    // against bright paper wall (clean white rim read), not against cover.
+    player.pos[0]=tx+1.2; player.pos[1]=T.EYE_HEIGHT; player.pos[2]=tz-dist;
+    player.yaw=Math.PI-0.22;            // face toward the figure, slight angle
+    player.pitch=0.02;
+    player.recoilPitch=0; player.recoilYaw=0;
+  },
+  // splatter red flesh blood across El Traje's chest/coat facing the camera (-z)
+  bloodOnTraje(){
+    const cx=traje.x, cz=traje.z;
+    for(let i=0;i<12;i++){
+      const a=i*0.618;
+      const ox=Math.cos(a*6.28)*0.30, oy=1.05+Math.sin(a*6.28)*0.60;
+      addBlood(cx+ox, oy, cz-0.48, 0,0,-1, 0.26+((i*7)%5)*0.03, 0.12+i*0.07);
+    }
+  },
+};
+
+let booted=false;
+async function ensureBoot(){
+  if(booted)return true;
+  const ok=await boot();
+  if(!ok)return false;
+  booted=true;
+  writeGunArr();
+  device.queue.writeBuffer(gunVB,0,gunArr);
+  resetTraje();                 // bake El Traje mesh + collider before first frame
+  syncCylHUD();
+  if(!started){started=true;requestAnimationFrame(frame);}
+  return true;
+}
+// try to boot immediately so the first click is instant (pointer-lock still needs the click)
+ensureBoot();
+syncCylHUD();
+</script>
+</body>
+</html>
