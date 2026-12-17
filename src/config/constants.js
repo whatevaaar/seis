@@ -149,11 +149,16 @@ export const ART = {
   // CPU litLevel() in src/main.js mirrors this EXACT array + SDF for the stealth pass.
   LIGHTS : [
     //  x,     y,    z,   range
-    [  0.0,  6.6,   2.0, 18.0 ],  // L0 — near-spawn fill (kills the black blanket)
-    [  2.6,  6.8,  15.0, 16.0 ],  // L1 — corridor fill (right), between cover @8/@13
-    [ -2.6,  6.8,  26.0, 16.0 ],  // L2 — corridor fill (left), mid-alley
-    [  2.6,  6.8,  38.0, 16.0 ],  // L3 — corridor fill (right), deep
-    [  0.0,  2.4,  57.5, 50.0 ],  // L4 — HERO far doorway (LOW, long range: raking shadows)
+    // FILLS (L0–L3) are DELIBERATELY SHORT-RANGE local puddles now: each lights
+    // only the floor around its own column so the navigable path stays readable,
+    // but the GAPS between them (and the deep floor NO fill reaches) fall to real
+    // black pools — the places the Stage-2 player hides. Dimmer+shorter than the
+    // previous washed-out pass (was 16–18u) so they never blanket the whole floor.
+    [  0.0,  6.6,   2.0, 11.5 ],  // L0 — near-spawn fill (kills the black blanket ONLY at spawn)
+    [  2.6,  6.8,  15.0, 10.5 ],  // L1 — corridor fill (right), between cover @8/@13
+    [ -2.6,  6.8,  26.0, 10.5 ],  // L2 — corridor fill (left), mid-alley
+    [  2.6,  6.8,  38.0, 10.5 ],  // L3 — corridor fill (right), deep
+    [  0.0,  2.4,  57.5, 50.0 ],  // L4 — HERO far doorway (LOW, long range: raking shadows — DOMINANT)
   ],
   LIGHT_RANGE_SOFT : 0.30,  // fraction of range over which the light fades out (soft edge of the pool, not the shadow).
   HERO_LIGHT_IDX   : 4,     // index of the dominant hero light (drives the long shadows; others are fill).
