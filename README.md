@@ -8,7 +8,7 @@ Un peso pesado en un duelo a muerte dentro de un callejón noir. Un solo revólv
 
 ## Estado
 
-Vertical slice en desarrollo activo. El concepto y el registro visual base están probados; el proyecto está en transición de prototipo de un solo archivo a una estructura multi-archivo con build.
+Vertical slice en desarrollo activo. El concepto y el registro visual base están probados. El proyecto ya migró de prototipo de un solo archivo a una **estructura multi-archivo con build** (ES modules + esbuild), conservando el render y el *feel* exactamente iguales.
 
 ## Cómo jugar
 
@@ -27,13 +27,40 @@ La recarga es el corazón del juego: es activa, manual y bala por bala. Clavas e
 
 ## Cómo correr
 
-Abre `index.html` en un navegador con soporte **WebGPU** (Chrome o Edge recientes). No requiere servidor ni build.
+Abre `index.html` en un navegador con soporte **WebGPU** (Chrome o Edge recientes). No requiere servidor ni build: el `index.html` que se versiona es el **artefacto construido y autocontenido** (JS + shaders WGSL en línea).
+
+## Desarrollo (código fuente + build)
+
+La fuente vive en módulos ES bajo `src/` y `shaders/`; `index.html` se **genera** a partir de ella con esbuild. El flujo:
+
+```bash
+npm install        # dev-deps: esbuild (+ Playwright ya está bajo .capture/)
+npm run build      # empaqueta src/main.js + shaders -> index.html autocontenido
+npm test           # tests unitarios (node:test): FSM de recarga + rayBox/hitscan
+npm run capture    # harness visual: renderiza en Edge+WebGPU y escribe PNGs a shots/
+```
+
+El `index.html` construido **se versiona** para que cualquiera (y el harness) lo corra sin build; `src/` es la fuente de verdad. Tras cambiar código, corre `npm run build` y vuelve a commitear el `index.html` resultante.
+
+### Estructura
+
+- `src/config/constants.js` — **todas** las constantes de tuning (`T` + `ART`), en un solo lugar.
+- `src/renderer/` — matemáticas de matrices/vectores; el resto del boot de WebGPU, pipelines y pases (incluido el post de tinta a pantalla completa) vive en `src/main.js`.
+- `src/game/` — núcleos puros y testeables: `reload.js` (la FSM de recarga) y `rayBox.js` (ray-vs-AABB del hitscan y la LOS).
+- `shaders/` — los shaders WGSL como módulos `.js` de *template literals* que interpolan `ART`/`T` tal cual lo hacía el prototipo. El build los empaqueta; el WGSL final es idéntico.
+- `src/shell.html` — plantilla HTML (HUD, estilos) donde el build inyecta el bundle.
+- `tests/` — pruebas con el runner nativo de Node.
+
+### Gate visual / regresión de WGSL
+
+`npm run capture` es la red de seguridad: conduce el juego real en Edge+WebGPU y guarda capturas en `shots/`. Un cambio de render que haga divergir las capturas de la línea base (callejón papel-blanco/tinta-negra, El Traje asomándose, el revólver visible, sin `PIPELINE_ERRORS`) indica una regresión.
 
 ## Stack técnico
 
 - **WebGPU** para todo el render.
 - **100% procedural**: sin motores (nada de Three.js/Babylon) y sin assets (ni texturas ni modelos). El blanco y negro es el *cheat code* de un render totalmente procedural.
-- Actualmente un único `index.html` autocontenido (en proceso de migración a estructura multi-archivo con build).
+- **Sin dependencias en runtime**: esbuild y Playwright son solo de desarrollo. **Cero asignaciones de JS por frame.**
+- Fuente multi-archivo (ES modules) que se construye a un único `index.html` autocontenido.
 
 ## Licencia
 

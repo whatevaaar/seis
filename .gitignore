@@ -2,6 +2,15 @@
 node_modules/
 .capture/node_modules/
 
+# Stale capture-harness dev scaffolding (superseded by capture.mjs)
+.capture/probe.mjs
+.capture/probe-chromium.mjs
+.capture/sample.mjs
+
+# Build caches
+.esbuild/
+*.tsbuildinfo
+
 # Capture harness local package files (tool itself is tracked; its deps are not)
 .capture/package.json
 .capture/package-lock.json

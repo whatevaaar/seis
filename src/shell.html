@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>SEIS — el callejón</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;
+    font-family:"Courier New",monospace;color:#cfcfcf;-webkit-user-select:none;user-select:none;}
+  #c{display:block;width:100vw;height:100vh;}
+  /* ---- HUD (DOM overlay, intentionally minimal) ---- */
+  #hud{position:fixed;inset:0;pointer-events:none;}
+  #cyl{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);
+    display:flex;gap:10px;align-items:center;}
+  .ch{width:16px;height:16px;border:2px solid #777;border-radius:50%;
+    box-shadow:0 0 0 1px #000;}
+  .ch.l{background:#e8e8e8;border-color:#fff;}       /* loaded  */
+  .ch.e{background:transparent;border-color:#555;}   /* empty   */
+  .ch.active{box-shadow:0 0 10px 2px #d4111a,0 0 0 1px #000;border-color:#d4111a;}
+  /* crosshair */
+  #xh{position:fixed;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;
+    background:#eee;border-radius:50%;box-shadow:0 0 3px #000;}
+  #xh.recoil{opacity:.35;}
+  /* reload timing bar */
+  #rl{position:fixed;left:50%;bottom:62px;transform:translateX(-50%);
+    width:260px;height:10px;display:none;}
+  #rl .track{position:absolute;inset:0;background:rgba(255,255,255,.08);
+    border:1px solid #666;}
+  #rl .sweet{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.28);}
+  #rl .mk{position:absolute;top:-3px;width:2px;height:16px;background:#d4111a;
+    box-shadow:0 0 6px #d4111a;}
+  #hit{position:fixed;inset:0;background:radial-gradient(ellipse at center,
+    transparent 55%,rgba(170,0,0,.0) 100%);opacity:0;}
+  /* directional damage indicator: a red arc that rotates to point at the shooter.
+     centered on the crosshair; the .arc child draws a blurred blood-red wedge
+     "above" center, and the parent's rotation aims it toward the incoming shot. */
+  #dmgdir{position:fixed;left:50%;top:50%;width:0;height:0;opacity:0;
+    transform:translate(-50%,-50%) rotate(0deg);}
+  #dmgdir .arc{position:absolute;left:-150px;top:-230px;width:300px;height:170px;
+    border-radius:50% 50% 0 0 / 100% 100% 0 0;
+    background:radial-gradient(ellipse 150px 170px at 50% 100%,
+      rgba(220,10,20,.92) 0%,rgba(200,0,0,.55) 42%,rgba(170,0,0,0) 72%);
+    filter:blur(2px);}
+  #msg{position:fixed;left:0;right:0;top:46%;text-align:center;
+    font-size:30px;letter-spacing:.35em;color:#ddd;text-shadow:0 2px 8px #000;
+    opacity:0;transition:opacity .25s;}
+  #tip{position:fixed;left:14px;bottom:12px;font-size:12px;color:#8a8a8a;
+    line-height:1.5;text-shadow:0 1px 2px #000;white-space:pre;}
+  #start{position:fixed;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;background:#000;cursor:pointer;z-index:5;}
+  #start h1{font-size:64px;letter-spacing:.5em;margin:0 0 6px;color:#f0f0f0;}
+  #start .r{color:#d4111a;}
+  #start p{color:#9a9a9a;max-width:520px;text-align:center;line-height:1.7;font-size:14px;}
+  #start .go{margin-top:22px;border:1px solid #888;padding:12px 26px;letter-spacing:.3em;color:#eee;}
+  #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+    background:#000;color:#d4111a;text-align:center;padding:40px;z-index:9;font-size:16px;line-height:1.6;}
+  /* ---- DEBUG OVERLAY (DOM/2D so it reads even if the 3D is black). Toggle: ` ---- */
+  #dbg{position:fixed;left:10px;top:10px;z-index:8;display:none;
+    font-family:"Courier New",monospace;font-size:12px;line-height:1.45;
+    color:#8cff8c;background:rgba(0,0,0,.72);border:1px solid #2f6f2f;
+    padding:8px 10px;white-space:pre;pointer-events:none;text-shadow:0 1px 2px #000;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="xh"></div>
+  <div id="rl"><div class="track"></div><div class="sweet"></div><div class="mk"></div></div>
+  <div id="cyl"></div>
+  <div id="hit"></div>
+  <div id="dmgdir"><div class="arc"></div></div>
+  <div id="msg"></div>
+  <div id="tip">MOVER  WASD      MIRAR  RATÓN      DISPARAR  CLIC IZQ
+RECARGAR  R  luego CLIC IZQ en el ritmo (encadena 6 perfectos)
+ABORTAR  CLIC DER  cierra el tambor y tira lo cargado
+CORRER  SHIFT     SALTAR  ESPACIO     REINICIAR  ENTER</div>
+</div>
+<div id="start">
+  <h1>SE<span class="r">I</span>S</h1>
+  <p>Seis balas. La sangre es el único color — y se queda.<br>
+     Pesado como el demonio. La recarga es el filo del cuchillo.<br><br>
+     Haz clic para fijar el ratón y entrar al callejón.</p>
+  <div class="go">ENTRAR AL CALLEJÓN</div>
+</div>
+<div id="err"></div>
+<pre id="dbg"></pre>
+
+<script type="module">
+/*__SEIS_BUNDLE__*/
+</script>
+</body>
+</html>

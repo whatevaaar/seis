@@ -1,0 +1,108 @@
+/* ---------------------------------------------------------------------------
+   TUNING CONSTANTS  — grouped up top so feel is easy to tweak.
+   ------------------------------------------------------------------------ */
+export const T = {
+  /* --- movement / weight --- */
+  MOVE_ACCEL        : 64.0,   // ground accel (u/s^2) — how fast you reach speed
+  MOVE_MAX          : 5.2,    // walk top speed (u/s)
+  SPRINT_MAX        : 8.0,    // sprint top speed
+  GROUND_FRICTION   : 10.0,   // deceleration when no input (higher = snappier stop)
+  AIR_ACCEL         : 10.0,   // weak air control (keeps it grounded, not floaty)
+  GRAVITY           : 24.0,   // strong gravity = heavy fall, no moon-jumps
+  JUMP_VEL          : 7.2,
+  EYE_HEIGHT        : 1.68,
+  CROUCH_NONE       : 0,      // (reserved)
+  /* --- camera weight (bob / sway / landing) --- */
+  // HEAVY, not bouncy: low frequency, tiny vertical, a slow lateral weight-sway.
+  // Vertical bob is nearly killed (was 0.055 -> perky Minecraft bounce). The read
+  // of motion comes from a low-freq horizontal sway (shifting weight foot-to-foot)
+  // and the real LANDING impact, not a vertical pogo. TUNABLE in the final pass.
+  BOB_FREQ          : 1.15,   // steps-per-second feel — LOW = heavy, deliberate gait
+  BOB_AMP_V         : 0.008,  // vertical head bob amplitude — nearly flat (was 0.055)
+  BOB_AMP_H         : 0.028,  // horizontal weight-sway amplitude (the main motion read)
+  LOOK_SWAY         : 0.9,    // how much the weapon lags behind look (inertia)
+  LAND_KICK         : 0.22,   // camera dip on landing (the ONE real vertical impact)
+  MOUSE_SENS        : 0.0022,
+  /* --- revolver --- */
+  FIRE_COOLDOWN     : 0.62,   // s between shots — slow, deliberate, un-spammable
+  RECOIL_PITCH      : 0.17,   // radians the camera kicks UP per shot
+  RECOIL_YAW        : 0.028,  // small random horizontal kick
+  RECOIL_RECOVER    : 7.0,    // how fast the camera settles back (lower = heavier)
+  WEAPON_RISE       : 0.13,   // how far the gun model rises on shot (must settle)
+  WEAPON_SETTLE     : 6.0,    // weapon settle speed
+  DAMAGE            : 60,     // per hit (dummy just soaks it, scaffold)
+  BULLET_RANGE      : 120.0,
+  /* --- THE RELOAD (the heart) --- */
+  RL_SWEEP_TIME     : 0.70,   // s for the marker to sweep one chamber's arc
+  RL_SWEET_CENTER   : 0.76,   // sweet-spot center along the sweep (0..1)
+  RL_SWEET_WIDTH    : 0.14,   // half-width of the PERFECT window (0..1 of sweep)
+  RL_TOLERANCE      : 0.30,   // half-width of the "within tolerance" window
+  RL_PERFECT_CHAIN  : 0.085,  // s seat delay on a PERFECT hit (fast flow)
+  RL_SEAT_DELAY     : 0.28,   // s seat delay on a tolerance hit (slower)
+  RL_JAM_PENALTY    : 0.55,   // s lost on a MISS before you may retry the chamber
+  RL_OPEN_TIME      : 0.22,   // s to swing the cylinder out
+  RL_CLOSE_TIME     : 0.18,   // s to snap it shut
+  /* --- blood / world --- */
+  BLOOD_MAX         : 512,    // max persistent decals (ring buffer)
+  BLOOD_PER_HIT_DUMMY : 14,   // splatter count on a dummy/Traje hit
+  BLOOD_PER_HIT_WALL  : 5,
+  SPARK_MAX         : 256,    // transient impact particles
+
+  /* --- EL TRAJE : the one mirror enemy (hitscan, cover, reads your reload) --- */
+  // Combat symmetry: 2-3 hits kill either side.
+  PLAYER_HP         : 3,      // player survives this many Traje hits (2-3)
+  TRAJE_HP          : 3,      // Traje dies to this many player hits (clear 2-3 — TUNABLE)
+  TRAJE_FLINCH_TIME : 0.26,   // s of visible stagger/flinch when El Traje is hit (feedback)
+  TRAJE_DMG         : 1,      // damage El Traje deals per hit (in HP units)
+  // Peek / fire rhythm (ms -> stored in seconds). These own the "human reaction"
+  // feel: how long it exposes before firing, and how long between peeks.
+  AI_PEEK_TIME      : 0.34,   // s the silhouette stays leaned out & vulnerable (the TELL window) ~250-400ms
+  AI_PEEK_LEAN      : 0.14,   // s to lean out (telegraph) before the expose window opens
+  AI_PEEK_COOLDOWN  : 1.6,    // s hidden behind cover between peeks (cautious baseline)
+  AI_REPOSITION_TIME: 0.9,    // s spent moving between cover slots
+  AI_REACTION       : 0.22,   // s after exposing before it can fire (readable reaction delay)
+  AI_FIRE_COOLDOWN  : 0.55,   // s between its shots while exposed
+  AI_ACCURACY       : 0.72,   // base hit chance per shot when it has LOS (0..1)
+  // Reload-punish aggression: the heart. When player is reloading/empty these
+  // multipliers kick in to shrink cooldowns and sharpen accuracy — it GOES for you.
+  AI_AGGRO_PEEK_MULT: 0.35,   // peek cooldown multiplier when aggressive (shorter wait)
+  AI_AGGRO_REACT_MULT:0.5,    // reaction-delay multiplier when aggressive (faster trigger)
+  AI_AGGRO_ACC_BONUS: 0.18,   // added accuracy when punishing your reload
+  AI_AGGRO_PEEK_LONGER:1.5,   // peek-time multiplier when aggressive (exposes longer to press)
+  AI_MOVE_SPEED     : 3.4,    // u/s reposition move speed
+  AI_LEAN_DIST      : 0.65,   // how far it leans out of cover to expose (world units)
+  TRAJE_START_Z     : 34.0,   // where El Traje begins the encounter (down the alley)
+  BLOOD_PER_HIT_TRAJE : 16,
+};
+
+/* ---------------------------------------------------------------------------
+   ART DIRECTION — "PAPEL BLANCO / TINTA NEGRA" (white paper, black ink).
+   The world reads PREDOMINANTLY WHITE (bright paper / overexposed); all form,
+   shade and detail is solid BLACK INK. The image is bimodal and extreme —
+   near-pure white and near-pure black, almost no muddy midtone gray. Blood red
+   is the ONLY color and must survive untouched. These are the knobs the final
+   art-director/tuning pass will adjust. Grouped here on purpose.
+   ------------------------------------------------------------------------ */
+export const ART = {
+  // --- tonal model (world fragment shader): invert toward white, go bimodal ---
+  WHITE_POINT   : 0.52,   // scene luminance at/above this blows out to pure white (1.0)
+  BLACK_POINT   : 0.30,   // scene luminance at/below this crushes to solid ink (0.0)
+  AMBIENT       : 0.28,   // paper floor — moderate: lit faces white, away faces fall to ink
+  ENV_FLOOR     : 0.62,   // environment minimum luminance — shaded env faces stop HERE (light gray paper), never crush to black. Form via sobel contour, not black fills.
+  INK_GUARD     : 0.015,  // tiny anti-fully-flat guard (keeps a sliver of ink alive)
+  PAPER_GUARD   : 0.985,  // tiny guard on the bright end (keeps a sliver of paper alive)
+  RIM_STRENGTH  : 0.95,   // white rim/outline strength where figure meets dark (fig-ground)
+  RIM_POWER     : 3.0,    // rim falloff exponent (higher = thinner rim)
+  // --- post-process (fullscreen ink pass) ---
+  INK_THRESHOLD : 0.50,   // luminance split: above -> white paper, below -> black ink
+  INK_BAND_WIDTH: 0.030,  // half-width of the halftone-dithered transition band around T (NARROW)
+  HALFTONE_SCALE: 90.0,   // screen-space dot frequency (dots per ~screen height). chunky print dots
+  GRAIN_AMOUNT  : 0.015,  // film/print grain amplitude (very low). frame-driven, deterministic
+  // --- ink contour (sobel edge pass in post) ---
+  EDGE_STRENGTH : 1.0,    // how strongly contour edges paint solid black ink
+  EDGE_THRESH   : 0.16,   // luminance-gradient magnitude above which a black contour is drawn (lowered: env lum band is compressed to [ENV_FLOOR..1], so seams have gentler gradients)
+  EDGE_SOFT     : 0.10,   // softness of the edge threshold (smoothstep width)
+  // --- blood-preservation (route red AROUND the black/white threshold) ---
+  CHROMA_GATE   : 0.085,  // min (R - max(G,B)) chroma to be treated as BLOOD (kept red)
+  BLOOD_FLOOR   : 0.03,   // clamp so detected blood never crushes fully to black
+};

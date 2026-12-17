@@ -1,0 +1,19 @@
+{
+  "name": "seis",
+  "version": "0.1.0",
+  "description": "SEIS — FPS web noir (WebGPU, procedural). Fuente multi-archivo + build a un index.html autocontenido.",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test \"tests/**/*.test.js\"",
+    "capture": "node .capture/capture.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  },
+  "allowScripts": {
+    "esbuild@0.24.2": true
+  }
+}
