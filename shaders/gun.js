@@ -40,18 +40,34 @@ fn fs(i:VsOut)->@location(0) vec4<f32>{
   // the final look (no threshold downstream). Bold black-ink body so the revolver
   // reads as a solid Sin-City mass sitting inside its clean white outline, against
   // BOTH white paper and black ink / cover. Chamber faces = readable load count.
+  // View dir toward the camera in the gun's view-space (camera looks down -z, so the
+  // eye is at +z). N is the model-space normal (gun model is already a view placement).
   let V=vec3<f32>(0.0,0.0,1.0);
-  let rim=pow(1.0-max(dot(N,V),0.0), 1.6);
-  let whiteRim=smoothstep(0.35,0.70,rim);   // extra interior edge definition
-  if(m>11.5 && m<12.5){                       // loaded chamber -> bright paper dot
-    return vec4<f32>(0.98,0.98,0.98,1.0);
+  let graze=1.0-max(dot(N,V),0.0);
+  // NARROW silhouette rim: only TRUE grazing edges (dot~0) go white, so flat top/side
+  // faces stay BOLD BLACK INK instead of washing to white. This keeps the revolver a
+  // solid Sin-City mass (the earlier bug: every perpendicular face read as silhouette).
+  let whiteRim=smoothstep(0.86,0.985,graze);
+  // WHITE RAKING HIGHLIGHT down the top of the barrel (instant metal + weight).
+  if(m>14.5 && m<15.5){ return vec4<f32>(0.99,0.99,0.99,1.0); }
+  // WHITE MUZZLE-FLASH STAR on fire (hard-edged white action mark).
+  if(m>15.5){ return vec4<f32>(0.99,0.99,0.99,1.0); }
+  if(m>11.5 && m<12.5){                       // LOADED chamber -> filled bright dot
+    return vec4<f32>(0.97,0.97,0.97,1.0);
   }
-  if(m>12.5 && m<13.5){                        // empty chamber -> solid ink hole
-    return vec4<f32>(0.03,0.03,0.03,1.0);
+  if(m>12.5 && m<13.5){                        // EMPTY chamber -> open ring (ink hole)
+    // open chamber: a dark center => reads as an empty hole, so the drum doubles as
+    // the in-world reload readout (loaded dot vs empty hole).
+    return vec4<f32>(0.04,0.04,0.04,1.0);
   }
-  // black ink body with a faint lit top-plane so big planes read as bold masses.
-  var body = 0.06 + ndl*0.10;
-  var c = mix(body, 0.95, whiteRim);
+  // Bold black-ink body with a faint lit top-plane so big planes read as bold masses;
+  // only the narrow silhouette rim lifts to white. The DRUM (cylinder) side facets get
+  // a touch more lift so its ROUND shape reads as the hero detail.
+  // the drum facets get only a whisper of lift at their grazing edges so the ROUND
+  // shape still reads, while the mass stays bold black ink (no muddy mid-gray slab).
+  let drumLift = select(0.0, 0.10, m>10.5 && m<11.5);
+  var body = 0.05 + ndl*0.06 + drumLift*smoothstep(0.55,0.95,graze);
+  var c = mix(body, 0.96, whiteRim);
   c = clamp(c,0.0,1.0);
   return vec4<f32>(c,c,c,1.0);
 }

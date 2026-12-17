@@ -287,8 +287,9 @@ function tBox(x0,y0,z0,x1,y1,z1,mat){
 // NOIR FIGURE silhouette (not a stack of cubes). Built from many thin tapered
 // slabs so, as a black-ink figure against white paper, it reads instantly as a
 // man in a long coat and a brimmed hat: narrow tapered legs, a coat that FLARES
-// out below the waist, a tapered torso, set-back shoulders, a thin neck, and the
-// signature wide hat brim + crown. Fine vertical slabs chamfer the box feel.
+// out below the waist, a tapered torso, BROAD shoulders, a thin neck, and a REAL
+// fedora (tapered crown + a saddle brim that dips front/back and breaks the head
+// silhouette asymmetrically). Fine vertical slabs chamfer the box feel.
 // A thin tapered helper: stacks short slabs whose half-width lerps top->bottom,
 // giving a chamfered / tapered silhouette instead of one hard orthogonal box.
 function tTaper(x,z,y0,y1,w0,w1,d0,d1,mat,steps){
@@ -299,36 +300,127 @@ function tTaper(x,z,y0,y1,w0,w1,d0,d1,mat,steps){
     tBox(x-ww,yy0,z-dd, x+ww,yy1,z+dd, mat);
   }
 }
+// A free quad from 4 corners + a normal (for the saddle brim that can't be a box).
+function tQuadN(a,b,c,d,nx,ny,nz,mat){ tPushQuad(a,b,c,d,nx,ny,nz,mat); }
 // --- legs: two narrow tapered columns (reads as stance, not a block) ---
-tTaper(-0.13,0, 0   ,1.02, 0.10,0.13, 0.12,0.14, 4, 4);   // left leg
-tTaper( 0.13,0, 0   ,1.02, 0.10,0.13, 0.12,0.14, 4, 4);   // right leg
-// --- the COAT: flares wide at the hem (0.46) and tapers to the waist (0.30) ---
-tTaper(0,0, 0.78,1.30, 0.46,0.34, 0.26,0.22, 4, 5);        // coat skirt (flare)
-// --- torso: tapers upward toward the chest ---
-tTaper(0,0, 1.30,1.98, 0.32,0.26, 0.21,0.17, 4, 5);        // coat body
-// --- shoulders: a wider, flatter slab set slightly back (the coat's shoulders) ---
-tBox(-0.34,1.92,-0.19, 0.34,2.06, 0.19, 4);                 // shoulder line (wide)
-tBox(-0.30,2.06,-0.17, 0.30,2.12, 0.17, 4);                 // shoulder slope
+tTaper(-0.14,0, 0   ,1.00, 0.11,0.14, 0.12,0.15, 4, 4);   // left leg
+tTaper( 0.14,0, 0   ,1.00, 0.11,0.14, 0.12,0.15, 4, 4);   // right leg
+// --- the COAT: flares WIDE at the hem (0.50) and tapers to a narrower waist ---
+tTaper(0,0, 0.72,1.32, 0.50,0.30, 0.28,0.20, 4, 9);        // coat skirt (long flaring hem, smooth)
+// --- torso: narrow waist widening up toward the chest/shoulders (the V) ---
+tTaper(0,0, 1.32,1.92, 0.28,0.34, 0.19,0.20, 4, 8);        // coat body (waist->chest, smooth)
+// --- shoulders: the BROADEST point (the menace), a wide flat slab, slightly back ---
+tBox(-0.46,1.90,-0.21, 0.46,2.04, 0.21, 4);                 // shoulder line (broad)
+tTaper(0,0, 2.04,2.14, 0.40,0.22, 0.19,0.13, 4, 2);        // shoulder slope -> neck
 // --- thin neck + head ---
-tBox(-0.09,2.06,-0.09, 0.09,2.20, 0.09, 4);                 // neck
-tTaper(0,0, 2.20,2.46, 0.15,0.14, 0.15,0.14, 4, 2);        // head
-// --- HAT: wide flat brim (the signature read) + tapered crown ---
-tBox(-0.42,2.44,-0.42, 0.42,2.50, 0.42, 5);                 // brim (wide, the signature)
-tTaper(0,0, 2.50,2.80, 0.21,0.18, 0.21,0.18, 5, 3);        // crown (slight taper)
+tBox(-0.085,2.10,-0.085, 0.085,2.24, 0.085, 4);            // neck
+tTaper(0,0, 2.24,2.46, 0.155,0.15, 0.15,0.145, 4, 2);     // head (under the brim)
+// --- REAL FEDORA ---------------------------------------------------------------
+// Tapered crown: a trapezoid pinched at the top (wider at the band, narrower up top),
+// set slightly BACK so the brim tips forward over the face — the fedora read.
+tTaper(0,-0.02, 2.46,2.52, 0.20,0.21, 0.19,0.20, 5, 1);    // hat band (flares slightly over the head)
+tTaper(0,-0.02, 2.52,2.84, 0.21,0.145,0.20,0.145,5, 4);    // crown (pinched trapezoid)
+// Saddle brim: a thin ring that DIPS at the front (-z) and back (+z) and is pulled
+// ASYMMETRIC (wider / lower on the +x key-lit side) so the silhouette is lopsided —
+// a fedora reads from its tilted brim, never a flat UFO disc. Built as 4 trapezoid
+// wedges around the crown, each outer edge dropped below the inner (the dip).
+{
+  const yB=2.49;                        // brim plane at the hat band
+  const iw=0.21, id=0.20;               // inner radius (meets the crown)
+  const oF=0.40, oB=0.44, oLx=0.34, oRx=0.52;  // outer reach: deeper front/back, wide on +x
+  const dipF=-0.10, dipB=-0.085, dipS=-0.05;   // how far each outer edge dips below the band
+  const m=5;
+  // FRONT wedge (toward -z): outer edge dips down over the face.
+  tQuadN([-iw,yB,-id],[iw,yB,-id],[ iw,yB+dipF,-oF],[-iw,yB+dipF,-oF], 0,0.4,-0.9, m);
+  tQuadN([-iw,yB,-id],[-iw,yB+dipF,-oF],[ iw,yB+dipF,-oF],[iw,yB,-id], 0,-0.4,0.9, m); // underside
+  // BACK wedge (toward +z): dips down behind.
+  tQuadN([-iw,yB, id],[-iw,yB+dipB, oB],[ iw,yB+dipB, oB],[iw,yB, id], 0,0.4,0.9, m);
+  tQuadN([-iw,yB, id],[ iw,yB, id],[ iw,yB+dipB, oB],[-iw,yB+dipB, oB], 0,-0.4,-0.9, m); // underside
+  // LEFT wedge (-x): shorter reach.
+  tQuadN([-iw,yB,-id],[-iw,yB+dipS,-oLx],[-iw,yB+dipS, oLx],[-iw,yB, id], -0.9,0.3,0, m);
+  tQuadN([-iw,yB,-id],[-iw,yB, id],[-iw,yB+dipS, oLx],[-iw,yB+dipS,-oLx], 0.9,-0.3,0, m);
+  // RIGHT wedge (+x, the KEY-LIT side): WIDER reach -> asymmetric silhouette.
+  tQuadN([ iw,yB,-id],[ iw,yB, id],[ iw,yB+dipS, oRx],[ iw,yB+dipS,-oRx], 0.9,0.3,0, m);
+  tQuadN([ iw,yB,-id],[ iw,yB+dipS,-oRx],[ iw,yB+dipS, oRx],[ iw,yB, id], -0.9,-0.3,0, m);
+}
+const FIG_END=trajeLocal.length;   // end of the static figure verts (arm/flash follow)
+
+// --- GUN ARM + REVOLVER (shown only when he PEEKS/FIRES; a crouch/peek pose tell).
+//     Built in local space on the +x key-lit side at chest height, pointing -z
+//     (toward the player/alley). writeTrajeArr lerps it out from the body by `armT`.
+const ARM_START=trajeLocal.length;
+{
+  const m=4, ay=1.70;                   // chest height
+  tBox( 0.30,ay-0.06,-0.16, 0.56,ay+0.06,-0.02, m);   // upper arm (out to the side)
+  tBox( 0.44,ay-0.05,-0.42, 0.58,ay+0.05,-0.14, m);   // forearm (toward -z)
+  tBox( 0.47,ay-0.035,-0.60, 0.55,ay+0.035,-0.40, m); // the revolver (barrel bar)
+  tBox( 0.465,ay-0.08,-0.44, 0.555,ay-0.02,-0.36, m); // grip stub
+}
+const ARM_END=trajeLocal.length;
+// local muzzle tip (world-baked each frame for the figure muzzle flash star). Pushed
+// a little forward (-z) and up off the barrel so the white star clears the gun arm.
+const FIG_MUZZLE=[0.51, 1.72, -0.74];
+
+// --- WHITE MUZZLE-FLASH STAR (mat 7: a privileged white action-mark). A hard-edged
+//     spiked star at the gun tip, scaled 0->1 by `flashT` for 1-2 frames on fire.
+const FLASH_START=trajeLocal.length;
+{
+  const m=7, cx=FIG_MUZZLE[0], cy=FIG_MUZZLE[1], cz=FIG_MUZZLE[2]-0.04;
+  // billboard-ish star in the x/y plane facing -z: alternating long/short spikes.
+  const spikes=6;
+  for(let s=0;s<spikes;s++){
+    const a0=(s/spikes)*Math.PI*2, a1=((s+0.5)/spikes)*Math.PI*2, a2=((s+1)/spikes)*Math.PI*2;
+    const R=0.30, r=0.10;               // long spike / inner notch (unit; scaled per-frame)
+    const p0=[cx+Math.cos(a0)*R, cy+Math.sin(a0)*R, cz];
+    const p1=[cx+Math.cos(a1)*r, cy+Math.sin(a1)*r, cz];
+    const p2=[cx+Math.cos(a2)*R, cy+Math.sin(a2)*R, cz];
+    tPushQuad(p0,p1,[cx,cy,cz],[cx,cy,cz], 0,0,-1, m);  // degenerate-safe tri as quad
+    tPushQuad(p1,p2,[cx,cy,cz],[cx,cy,cz], 0,0,-1, m);
+  }
+}
+const FLASH_END=trajeLocal.length;
+
 const TRAJE_V=trajeLocal.length/7;
 const trajeArr=new Float32Array(trajeLocal.length);   // dynamic VB mirror
-// local AABB half-extents (for building the world collider each frame)
-const TRAJE_HALF_X=0.46, TRAJE_HALF_Z=0.46, TRAJE_TOP=2.82;
-// bake local verts + current world offset (tx,tz) into trajeArr (no alloc)
+// local AABB half-extents (for building the world collider each frame). Matched to the
+// VISIBLE silhouette so hits are PRECISE: X covers the broad shoulders / coat (0.48),
+// Z is TIGHT to the figure's shallow depth (0.24) so you can't tag the air in front of
+// or behind him, and the top rides the hat crown (2.86), dropping with the crouch. This
+// is the hitbox fix — the old 0.46/0.46 box overhung the thin figure in Z (the floating
+// blood the user saw) and under-covered the new broad shoulders in X.
+const TRAJE_HALF_X=0.48, TRAJE_HALF_Z=0.24, TRAJE_TOP=2.86;
+// per-frame visual pose state (visual ONLY — never touches FSM/peek/aggro TIMING):
+//   crouch 0..1 (ducked behind cover), armT 0..1 (gun arm extended), flashT 0..1 (muzzle star)
+const trajePose={crouch:0, armT:0, flashT:0};
+// bake local verts + current world offset (tx,tz) into trajeArr (no alloc). Applies
+// the visual pose: a crouch lowers the whole figure; the arm verts swing out by armT;
+// the flash-star verts collapse to a point unless flashT>0.
 function writeTrajeArr(tx,tz){
+  const crouchDrop=trajePose.crouch*0.42;   // how far the duck lowers the mesh (world units)
+  const armT=trajePose.armT, flashT=trajePose.flashT;
   for(let i=0;i<TRAJE_V;i++){
     const o=i*7, s=trajeLocal;
-    trajeArr[o]  =s[o]  +tx;
-    trajeArr[o+1]=s[o+1];
-    trajeArr[o+2]=s[o+2]+tz;
+    const vend=o;                            // this vert's float offset
+    let lx=s[o], ly=s[o+1], lz=s[o+2];
+    // ARM: tuck in toward the body (-x, +z) when not extended (armT->0 hides it inside).
+    if(vend>=ARM_START && vend<ARM_END){
+      lx = lx - (1.0-armT)*0.30;             // slides back into the torso when tucked
+      lz = lz + (1.0-armT)*0.22;
+    }
+    // FLASH star: collapse toward its center (invisible) unless firing this frame.
+    if(vend>=FLASH_START && vend<FLASH_END){
+      const cx=FIG_MUZZLE[0], cy=FIG_MUZZLE[1], cz=FIG_MUZZLE[2]-0.04;
+      lx = cx + (lx-cx)*flashT;
+      ly = cy + (ly-cy)*flashT;
+      lz = cz + (lz-cz)*flashT;
+    }
+    trajeArr[o]  =lx+tx;
+    trajeArr[o+1]=ly - crouchDrop;
+    trajeArr[o+2]=lz+tz;
     trajeArr[o+3]=s[o+3];trajeArr[o+4]=s[o+4];trajeArr[o+5]=s[o+5];trajeArr[o+6]=s[o+6];
   }
 }
+void FIG_END; void tQuadN;
 
 // El Traje runtime state + its hit collider (reused every frame; registered in
 // `colliders` so the existing hitscan/rayBox logic sees it like any other box).
@@ -351,6 +443,7 @@ const traje={
   flinch:0,              // 0..1 hit-flinch amount (staggers the silhouette back; decays)
   exposure:1,            // SHADOW=STEALTH: litLevel at HIS chest (0=he's hidden in shadow, 1=lit/readable)
   acquired:false,        // did his acquisition roll succeed vs the player's exposure this peek?
+  muzzle:0,              // >0 for 1-2 frames after HE fires -> drives the white flash star (visual)
 };
 // its hit box (mutated in place every frame; never reallocated)
 const trajeCol={min:[0,0,0],max:[0,0,0],mat:4,blood:true,isTraje:true};
@@ -545,6 +638,7 @@ function trajeFire(){
   for(let i=0;i<4;i++){
     addSpark(mx,my,mz,(Math.random()*2-1)*2.5,Math.random()*2+1,(Math.random()*2-1)*2.5,0.12+Math.random()*0.1);
   }
+  traje.muzzle=0.09;   // light the white muzzle-flash star for ~1-2 frames (visual tell he SHOT)
   if(Math.random()<=acc){ hitPlayer(); }
 }
 // FSM + motion. dt-driven. Called from the main loop while the match is live.
@@ -553,6 +647,9 @@ function updateTraje(dt){
     // death: silhouette drops; keep it collider-less so shots pass through.
     traje.deathT+=dt;
     traje.lean=Math.max(0,traje.lean-dt*4);
+    traje.muzzle=0; trajePose.flashT=0;
+    trajePose.armT=Math.max(0,trajePose.armT-dt*4);
+    trajePose.crouch=Math.min(1,trajePose.crouch+dt*3);   // crumples down
     writeTrajeArr(traje.x, traje.z);
     return;
   }
@@ -640,6 +737,24 @@ function updateTraje(dt){
     }
   }
 
+  // ---- VISUAL POSE (reads the FSM; NEVER changes timing). The figure DUCKS behind
+  // cover when hidden/stalking/repositioning, RISES + raises the gun arm as he leans
+  // out to peek, and the muzzle star flashes the frame he fires. crouch/armT are
+  // driven by lean + state so you can SEE him duck and shoot. ----
+  if(traje.muzzle>0)traje.muzzle=Math.max(0,traje.muzzle-dt);
+  // crouch: fully ducked (1) when tucked in (lean~0 while stalking/reposition), rising
+  // to standing (0) as he leans out to peek. Smoothed toward the target each frame.
+  let crouchTarget;
+  if(traje.state==="peek")      crouchTarget = 1.0 - Math.min(1, traje.lean*1.1);   // stands as he peeks out
+  else if(traje.state==="stalk")crouchTarget = 1.0;                                 // ducked behind cover
+  else                          crouchTarget = 0.85;                                // reposition: mostly low, moving
+  trajePose.crouch += (crouchTarget - trajePose.crouch)*Math.min(1, dt*9);
+  // the gun arm follows the lean (comes up as he exposes), snaps fuller while firing.
+  const armTarget = Math.max(traje.lean, traje.muzzle>0?1:0);
+  trajePose.armT += (armTarget - trajePose.armT)*Math.min(1, dt*14);
+  // flash star: hard on for the muzzle window, else off (no smoothing -> 1-2 frames).
+  trajePose.flashT = traje.muzzle>0 ? 1 : 0;
+
   // bake the Traje mesh at its current world pos + lateral lean, update collider.
   // A hit-flinch shoves the silhouette back (down-alley, away from the player) and
   // jitters it laterally so a landed shot reads instantly as a stagger.
@@ -658,11 +773,15 @@ function enterReposition(){
   traje.dstZ=cv.z + (cv.z>player.pos[2]?0.9:-0.9);
   traje.state="reposition"; traje.stateT=0; traje.lean=0;
 }
-// mutate the shared hit box in place (no alloc) around the Traje's leaned pos.
+// mutate the shared hit box in place (no alloc) around the Traje's leaned pos. The
+// collider tracks the VISIBLE pose: the crouch lowers the mesh, so the hittable top
+// drops by the same crouchDrop writeTrajeArr applies — a shot at his ducked
+// silhouette registers, and you can't tag the air above a crouched figure.
 function updateTrajeCollider(leanOff){
   const cx=traje.x+leanOff, cz=traje.z;
-  trajeCol.min[0]=cx-TRAJE_HALF_X; trajeCol.min[1]=0;        trajeCol.min[2]=cz-TRAJE_HALF_Z;
-  trajeCol.max[0]=cx+TRAJE_HALF_X; trajeCol.max[1]=TRAJE_TOP; trajeCol.max[2]=cz+TRAJE_HALF_Z;
+  const crouchDrop=trajePose.crouch*0.42;
+  trajeCol.min[0]=cx-TRAJE_HALF_X; trajeCol.min[1]=0;                   trajeCol.min[2]=cz-TRAJE_HALF_Z;
+  trajeCol.max[0]=cx+TRAJE_HALF_X; trajeCol.max[1]=TRAJE_TOP-crouchDrop; trajeCol.max[2]=cz+TRAJE_HALF_Z;
 }
 // put El Traje back at the start of the encounter (reused by resetEncounter).
 function resetTraje(){
@@ -674,6 +793,8 @@ function resetTraje(){
   // start by sliding into cover so the first read is clean (not standing exposed).
   traje.dstX=trajeCover[2].x; traje.dstZ=trajeCover[2].z+0.9;
   traje.state="reposition"; traje.stateT=0;
+  traje.muzzle=0;
+  trajePose.crouch=0.85; trajePose.armT=0; trajePose.flashT=0;
   writeTrajeArr(traje.x, traje.z);
   updateTrajeCollider(0);
 }
@@ -705,7 +826,7 @@ async function boot(){
 }
 
 /* ---- shared uniform buffers (allocated once, written per-frame) ---- */
-let uboScene,uboShadow,worldVB,bloodVB,sparkVB,gunVB,quadVB,trajeVB,postUBO;
+let uboScene,uboShadow,worldVB,bloodVB,attachVB,sparkVB,gunVB,quadVB,trajeVB,postUBO;
 const postData=new Float32Array(4);   // frame, invW, invH, time
 const SCENE_FLOATS=  // viewProj(16)+lightVP(16)+lightDir(4)+camPos(4)+params(4)+traje(4)
   16+16+4+4+4+4;
@@ -735,6 +856,9 @@ function buildPipelines(){
   // blood VB: BLOOD_MAX quads * 6 verts? No — we instance by drawing 6 verts per point
   // using per-instance data. Simpler: store point attribs, draw 6*count verts via instancing.
   bloodVB=device.createBuffer({size:T.BLOOD_MAX*BLOOD_STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  // ATTACHED blood: decals that stick to El Traje (stored figure-local, re-baked to
+  // world each frame so they MOVE WITH HIM). Shares the blood shader; own small VB.
+  attachVB=device.createBuffer({size:ATTACH_MAX*BLOOD_STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   sparkVB=device.createBuffer({size:T.SPARK_MAX*SPARK_STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   gunVB=device.createBuffer({size:GUN_MAX_FLOATS*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
 
@@ -904,6 +1028,57 @@ function addBlood(x,y,z,nx,ny,nz,size,seed){
   bloodDirty=true;
 }
 
+/* --- BLOOD THAT STICKS TO EL TRAJE -----------------------------------------
+   A ring of decals stored in FIGURE-LOCAL space (relative to his feet x/z origin).
+   Every frame while he's alive they are re-baked to world coords at his CURRENT
+   leaned/crouched position (bakeAttachedBlood) and drawn with the blood shader, so
+   a splatter that lands on him MOVES WITH HIM instead of floating where he was.
+   On death they are committed once into the static world ring so the kill pool
+   stays on the ground. Zero per-frame allocation (preallocated typed arrays). */
+const ATTACH_MAX=72;
+const attachLocal=new Float32Array(ATTACH_MAX*BLOOD_STRIDE); // lx,ly,lz,size,seed,lnx,lny,lnz
+const attachArr=new Float32Array(ATTACH_MAX*BLOOD_STRIDE);   // world-baked mirror (drawn)
+let attachCount=0, attachHead=0;
+// add a decal attached to the figure, given a WORLD hit point + normal. Stored as
+// local by subtracting his current (un-crouched) world x/z so re-baking is exact.
+function addAttachedBlood(wx,wy,wz,nx,ny,nz,size,seed){
+  const i=attachHead*BLOOD_STRIDE;
+  attachLocal[i]  =wx-traje.x;           // local x (feet origin)
+  attachLocal[i+1]=wy + trajePose.crouch*0.42;  // undo the crouch drop so it re-applies on bake
+  attachLocal[i+2]=wz-traje.z;           // local z
+  attachLocal[i+3]=size;attachLocal[i+4]=seed;
+  attachLocal[i+5]=nx;attachLocal[i+6]=ny;attachLocal[i+7]=nz;
+  attachHead=(attachHead+1)%ATTACH_MAX;
+  if(attachCount<ATTACH_MAX)attachCount++;
+}
+// re-bake all attached decals to world at the figure's CURRENT pose. Called each
+// frame before the draw. No allocation.
+function bakeAttachedBlood(){
+  const crouchDrop=trajePose.crouch*0.42;
+  for(let k=0;k<attachCount;k++){
+    const i=k*BLOOD_STRIDE;
+    attachArr[i]  =attachLocal[i]  +traje.x;
+    attachArr[i+1]=attachLocal[i+1]-crouchDrop;
+    attachArr[i+2]=attachLocal[i+2]+traje.z;
+    attachArr[i+3]=attachLocal[i+3];attachArr[i+4]=attachLocal[i+4];
+    attachArr[i+5]=attachLocal[i+5];attachArr[i+6]=attachLocal[i+6];attachArr[i+7]=attachLocal[i+7];
+  }
+}
+// FLESH blood that attaches to the figure (used by the hitscan + capture hook).
+function spawnFleshBloodAttached(x,y,z,nx,ny,nz,size,seed){
+  addAttachedBlood(x,y,z,nx,ny,nz,size,seed);
+}
+// on death, freeze the attached decals into the static world ring so they persist.
+function commitAttachedBloodToWorld(){
+  const crouchDrop=trajePose.crouch*0.42;
+  for(let k=0;k<attachCount;k++){
+    const i=k*BLOOD_STRIDE;
+    addBlood(attachLocal[i]+traje.x, attachLocal[i+1]-crouchDrop, attachLocal[i+2]+traje.z,
+             attachLocal[i+5],attachLocal[i+6],attachLocal[i+7], attachLocal[i+3], attachLocal[i+4]);
+  }
+  attachCount=0; attachHead=0;
+}
+
 const SPARK_STRIDE=5;   // center(3) size(1) life(1)  + (velocity stored in parallel arrays)
 const sparkArr=new Float32Array(T.SPARK_MAX*SPARK_STRIDE);
 const sparkVel=new Float32Array(T.SPARK_MAX*3);
@@ -949,12 +1124,15 @@ function updateSparks(dt){
    rewriting matIds for loaded/empty each frame).
    ------------------------------------------------------------------------ */
 // We build gun geometry in LOCAL space; chamber faces get a flag so we can flip
-// their matId (loaded vs empty) each frame cheaply.
+// their matId (loaded vs empty) each frame cheaply. matIds:
+//   10 steel, 11 cylinder/drum, 12 loaded chamber, 13 empty chamber, 14 grip,
+//   15 BARREL TOP HIGHLIGHT (white raking line), 16 MUZZLE FLASH STAR (white).
 const gunBase=[];     // {verts:[...7], chamber:-1 or index}
 function gpush(a,b,c,d,nx,ny,nz,mat,chamber=-1){
   const push=(p)=>{gunBase.push({p:[p[0],p[1],p[2]],n:[nx,ny,nz],m:mat,ch:chamber});};
   push(a);push(b);push(c);push(a);push(c);push(d);
 }
+function gquad(a,b,c,d,nx,ny,nz,mat,ch=-1){ gpush(a,b,c,d,nx,ny,nz,mat,ch); }
 function gbox(x0,y0,z0,x1,y1,z1,mat,ch=-1){
   const A=[x0,y0,z0],B=[x1,y0,z0],C=[x1,y0,z1],D=[x0,y0,z1];
   const E=[x0,y1,z0],F=[x1,y1,z0],G=[x1,y1,z1],H=[x0,y1,z1];
@@ -962,25 +1140,82 @@ function gbox(x0,y0,z0,x1,y1,z1,mat,ch=-1){
   gpush(A,E,F,B,0,0,-1,mat,ch);gpush(D,C,G,H,0,0,1,mat,ch);
   gpush(A,D,H,E,-1,0,0,mat);gpush(B,F,G,C,1,0,0,mat);
 }
-// barrel (points toward -z, i.e. forward into the scene)
-gbox(-0.05, -0.02, -0.95, 0.05, 0.08, -0.30, 10);   // barrel
-gbox(-0.06, -0.06, -0.35, 0.06, 0.10, -0.05, 10);   // frame/top strap
-// cylinder body
-gbox(-0.11, -0.12, -0.30, 0.11, 0.12, -0.02, 11);   // cylinder block (chambers drawn on front face via separate small boxes)
-// six chamber "faces" arranged in a ring on the front of the cylinder (z=-0.30)
+// A FACETED CYLINDER (n-gon prism) spanning z0..z1, centered at (cx,cy), radius rad.
+// Side faces get outward normals so the raking-light rim reads around the drum. The
+// `markSides` flag returns the per-facet vertex ranges so chamber dots can be flipped.
+function gcyl(cx,cy,z0,z1,rad,n,mat,capMat){
+  const ring=[];
+  for(let i=0;i<n;i++){ const a=(i/n)*Math.PI*2; ring.push([cx+Math.cos(a)*rad, cy+Math.sin(a)*rad]); }
+  // side quads
+  for(let i=0;i<n;i++){
+    const p=ring[i], q=ring[(i+1)%n];
+    const nx=(p[0]-cx+q[0]-cx)*0.5, ny=(p[1]-cy+q[1]-cy)*0.5;
+    const nl=Math.hypot(nx,ny)||1;
+    gpush([p[0],p[1],z0],[q[0],q[1],z0],[q[0],q[1],z1],[p[0],p[1],z1], nx/nl,ny/nl,0, mat);
+  }
+  // end caps (front -z, back +z) as triangle fans
+  for(let i=0;i<n;i++){
+    const p=ring[i], q=ring[(i+1)%n];
+    gpush([cx,cy,z0],[p[0],p[1],z0],[q[0],q[1],z0],[cx,cy,z0], 0,0,-1, capMat);
+    gpush([cx,cy,z1],[q[0],q[1],z1],[p[0],p[1],z1],[cx,cy,z1], 0,0, 1, capMat);
+  }
+}
+
+// ===== REAL REVOLVER (held low-right, canted; points -z into the scene) ==========
+// (1) LONG BARREL BAR with a top strap — a confident long dark bar forward.
+gbox(-0.045,-0.015,-1.00, 0.045,0.065,-0.34, 10);   // barrel (long)
+gbox(-0.055, 0.045,-1.00, 0.055,0.085,-0.34, 10);   // top strap / rib
+// (1b) WHITE RAKING HIGHLIGHT down the TOP of the barrel — one hard thin white stroke
+//      = instant metal + weight. A NARROW bright quad inset on the top strap so the
+//      black barrel edges still frame it (reads as a glint on dark metal, not a slab).
+gquad([-0.012,0.087,-0.97],[0.012,0.087,-0.97],[0.012,0.087,-0.38],[-0.012,0.087,-0.38], 0,1,0, 15);
+// front sight nub
+gbox(-0.012,0.085,-1.00, 0.012,0.12,-0.95, 10);
+// (2) THE FAT ROUND CYLINDER / DRUM (the game's core mechanic — must read). A
+//     faceted prism, wider than the frame; 6 chamber dots sit around its front face.
+const DRUM_CX=0.0, DRUM_CY=0.0, DRUM_R=0.135;
+gcyl(DRUM_CX,DRUM_CY, -0.34,-0.04, DRUM_R, 12, 11, 11);
+// six chamber dots arranged in a ring on the REAR face of the drum (z=-0.03), the
+// face the player actually sees from behind the gun — so the 6-chamber loaded/empty
+// readout reads IN-WORLD (loaded = filled dot, empty = dark hole). Mirrors the HUD.
 const chamberFaceIdx=[];
 for(let i=0;i<6;i++){
-  const a=(i/6)*Math.PI*2;
-  const cx=Math.cos(a)*0.065, cy=Math.sin(a)*0.065+(-0.0);
+  const a=(i/6)*Math.PI*2 + Math.PI/6;
+  const cxp=DRUM_CX+Math.cos(a)*0.078, cyp=DRUM_CY+Math.sin(a)*0.078;
   const before=gunBase.length;
-  gbox(cx-0.02, cy-0.02+0.0, -0.315, cx+0.02, cy+0.02, -0.305, 12, i); // chamber marker (loaded by default)
+  // a small round-ish dot (quad) on the rear face: loaded (filled) vs empty flips mat.
+  const s=0.030;
+  gquad([cxp-s,cyp-s,-0.028],[cxp+s,cyp-s,-0.028],[cxp+s,cyp+s,-0.028],[cxp-s,cyp+s,-0.028], 0,0,1, 12, i);
   chamberFaceIdx.push([before,gunBase.length]);
 }
-// grip (angled block below & behind)
-gbox(-0.06, -0.42, 0.02, 0.06, -0.08, 0.26, 14);
-gbox(-0.07, -0.12, -0.02, 0.07, -0.02, 0.12, 10); // trigger guard-ish chunk
-// hammer
-gbox(-0.03, 0.08, 0.02, 0.03, 0.18, 0.10, 10);
+// (3) FRAME / top-strap block tying barrel to grip; (3b) TRIGGER GUARD loop.
+gbox(-0.05,-0.10,-0.06, 0.05,0.09, 0.10, 10);        // frame body behind the drum
+gbox(-0.045,-0.20,0.02, 0.045,-0.10,0.14, 10);       // trigger-guard front bar
+gbox(-0.02,-0.17,0.00, 0.02,-0.08,0.04, 10);         // trigger
+// (4) CURVED GRIP angling DOWN-BACK (a few stacked slabs sweeping back = the curve).
+gbox(-0.055,-0.30,0.10, 0.055,-0.06,0.22, 14);       // grip upper
+gbox(-0.05,-0.46,0.17, 0.05,-0.28,0.30, 14);         // grip mid (swept back)
+gbox(-0.045,-0.58,0.24, 0.045,-0.44,0.36, 14);       // grip base (further back = curve)
+// (5) HAMMER SPUR at the back, raised up (the cocked read).
+gbox(-0.022,0.07,0.08, 0.022,0.20,0.15, 10);         // hammer body
+gquad([-0.022,0.20,0.10],[0.022,0.20,0.10],[0.022,0.15,0.18],[-0.022,0.15,0.18], 0,0.6,0.8, 10); // spur tip
+// (6) WHITE MUZZLE-FLASH STAR at the barrel tip (z=-1.02), scaled 0->1 on fire.
+const GUN_MUZZLE=[0.0, 0.03, -1.03];
+const gunFlashIdx=[];
+{
+  const spikes=6, cx=GUN_MUZZLE[0], cy=GUN_MUZZLE[1], cz=GUN_MUZZLE[2];
+  for(let s=0;s<spikes;s++){
+    const a0=(s/spikes)*Math.PI*2, a1=((s+0.5)/spikes)*Math.PI*2, a2=((s+1)/spikes)*Math.PI*2;
+    const R=0.34, r=0.12;
+    const before=gunBase.length;
+    gpush([cx+Math.cos(a0)*R,cy+Math.sin(a0)*R,cz],[cx+Math.cos(a1)*r,cy+Math.sin(a1)*r,cz],[cx,cy,cz],[cx,cy,cz], 0,0,-1, 16);
+    gpush([cx+Math.cos(a1)*r,cy+Math.sin(a1)*r,cz],[cx+Math.cos(a2)*R,cy+Math.sin(a2)*R,cz],[cx,cy,cz],[cx,cy,cz], 0,0,-1, 16);
+    gunFlashIdx.push([before,gunBase.length]);
+  }
+}
+// base (flash-collapsed) local positions so we can scale the star per-frame with no alloc.
+const gunFlashBase=[];
+for(const [a,b] of gunFlashIdx){ for(let v=a;v<b;v++){ const g=gunBase[v]; gunFlashBase.push(g.p[0],g.p[1],g.p[2]); } }
 
 // flatten to typed array (static positions/normals; matId we may rewrite per frame)
 const GUN_V=gunBase.length;
@@ -1063,6 +1298,7 @@ function tryFire(){
   player.recoilYaw+=(Math.random()*2-1)*T.RECOIL_YAW;
   player.weaponRise+=T.WEAPON_RISE;
   gun.cylSpin+=Math.PI/3;  // advance cylinder a notch
+  gun.muzzle=0.08;         // light the white muzzle-flash star for ~1-2 frames (visual)
   // crosshair flash
   xhEl.classList.add("recoil");
   setTimeout(()=>xhEl.classList.remove("recoil"),90);
@@ -1109,11 +1345,13 @@ function doHitscan(){
   // El Traje is the one living target: its collider carries isTraje.
   if(hit.isTraje){
     if(!traje.alive)return;              // shots pass through the corpse
-    // FLESH HIT -> red blood only. Heavy red burst off the silhouette + core splat.
-    spawnFleshImpact(hx,hy,hz,hnx,hny,hnz);
+    // FLESH HIT -> red blood only, ATTACHED to the figure so it moves with him (it
+    // no longer floats in the air where he was — the old bug that also exposed the
+    // imprecise hitbox). Heavy red burst off the silhouette + core splat, all local.
+    spawnFleshImpactAttached(hx,hy,hz,hnx,hny,hnz);
     for(let i=0;i<T.BLOOD_PER_HIT_TRAJE;i++){
       const a=Math.random()*Math.PI*2, r=Math.random()*0.5;
-      addBlood(hx+Math.cos(a)*r, hy+Math.sin(a)*r*0.6, hz, hnx,hny,hnz,
+      spawnFleshBloodAttached(hx+Math.cos(a)*r, hy+Math.sin(a)*r*0.6, hz, hnx,hny,hnz,
                0.10+Math.random()*0.14, Math.random());
     }
     // VISIBLE FEEDBACK: flinch/stagger so the player KNOWS the hit landed.
@@ -1164,6 +1402,8 @@ function playerDeath(){
 // player killed El Traje: satisfying drop + a pool of blood, encounter won.
 function trajeDeath(hx,hy,hz){
   traje.alive=false; traje.deathT=0;
+  // freeze the blood stuck to him into the world so the kill stain persists on the floor
+  commitAttachedBloodToWorld();
   // a burst of blood at the kill + a spreading pool at the feet
   for(let i=0;i<40;i++){
     const a=Math.random()*Math.PI*2, r=Math.random()*0.9;
@@ -1204,13 +1444,31 @@ function spawnDecals(x,y,z,nx,ny,nz,count,spread,baseSize,sizeJit,red){
     const size=baseSize+Math.random()*sizeJit;
     // seed sign is the material flag: negative => grayscale env chip in the shader.
     const seed=red?Math.random():-(0.001+Math.random());
-    addBlood(px,py,pz,nx,ny,nz,size,seed);
+    // _attachRoute: when set, flesh decals STICK to the figure (stored local) instead
+    // of being pinned to world space where he was standing.
+    if(_attachRoute) addAttachedBlood(px,py,pz,nx,ny,nz,size,seed);
+    else             addBlood(px,py,pz,nx,ny,nz,size,seed);
   }
 }
+let _attachRoute=false;   // routes spawnDecals blood to the figure-attached ring
 // FLESH impact: red blood splatter + core splat + a debris puff of (mono) sparks.
 function spawnFleshImpact(x,y,z,nx,ny,nz){
   spawnDecals(x,y,z,nx,ny,nz,T.BLOOD_PER_HIT_DUMMY,0.55,0.10,0.14,true);
   addBlood(x,y,z,nx,ny,nz,0.22+Math.random()*0.08,Math.random());   // core red splat
+  for(let i=0;i<10;i++){
+    const sp=2+Math.random()*4;
+    addSpark(x,y,z, nx*sp+(Math.random()*2-1)*2, ny*sp+Math.random()*3+1, nz*sp+(Math.random()*2-1)*2, 0.18+Math.random()*0.15);
+  }
+}
+// FLESH impact that STICKS to the figure: same scatter as spawnFleshImpact but the
+// persistent decals are added to the attached ring (local to El Traje). Sparks stay
+// world-transient (they're gone in a frame). Reuses the spawnDecals tangent-scatter
+// math by temporarily routing addBlood -> addAttachedBlood via a flag.
+function spawnFleshImpactAttached(x,y,z,nx,ny,nz){
+  _attachRoute=true;
+  spawnDecals(x,y,z,nx,ny,nz,T.BLOOD_PER_HIT_DUMMY,0.55,0.10,0.14,true);
+  _attachRoute=false;
+  spawnFleshBloodAttached(x,y,z,nx,ny,nz,0.22+Math.random()*0.08,Math.random());  // core red splat (attached)
   for(let i=0;i<10;i++){
     const sp=2+Math.random()*4;
     addSpark(x,y,z, nx*sp+(Math.random()*2-1)*2, ny*sp+Math.random()*3+1, nz*sp+(Math.random()*2-1)*2, 0.18+Math.random()*0.15);
@@ -1300,6 +1558,7 @@ function resetEncounter(){
   gun.chambers=[true,true,true,true,true,true];gun.loaded=6;
   gun.reloading=false;gun.rlPhase="idle";gun.cylOpen=0;
   bloodCount=0;bloodHead=0;bloodDirty=true;sparkActive=0;
+  attachCount=0;attachHead=0;              // clear blood stuck to the (now reset) figure
   for(const d of dummies)d.hp=240;
   resetTraje();
   rlEl.style.display="none";
@@ -1529,6 +1788,11 @@ function render(dt){
     device.queue.writeBuffer(bloodVB,0,bloodArr,0,bloodCount*BLOOD_STRIDE);
     bloodDirty=false;
   }
+  // re-bake + upload the blood STUCK TO EL TRAJE at his current pose (moves with him)
+  if(attachCount>0 && traje.alive){
+    bakeAttachedBlood();
+    device.queue.writeBuffer(attachVB,0,attachArr,0,attachCount*BLOOD_STRIDE);
+  }
   if(sparkActive>0)
     device.queue.writeBuffer(sparkVB,0,sparkArr,0,sparkActive*SPARK_STRIDE);
 
@@ -1591,6 +1855,13 @@ function render(dt){
       pass.setBindGroup(0,worldBG);
       pass.setVertexBuffer(0,bloodVB);
       pass.draw(6,bloodCount); dbg.drawCalls++;
+    }
+    // blood STUCK TO EL TRAJE (re-baked to his current pose each frame — moves with him)
+    if(attachCount>0 && traje.alive){
+      pass.setPipeline(bloodPipe);
+      pass.setBindGroup(0,worldBG);
+      pass.setVertexBuffer(0,attachVB);
+      pass.draw(6,attachCount); dbg.drawCalls++;
     }
     // sparks
     if(sparkActive>0){
@@ -1656,38 +1927,56 @@ const gunMVP=new Float32Array(16);
 const gunProj=new Float32Array(16);
 const gunData=new Float32Array(16+16+4+4);
 function updateGun(){
-  // rewrite chamber matIds: loaded chambers bright, empty chambers black
+  // rewrite chamber matIds: loaded chambers filled bright dot, empty chambers open hole
   for(let i=0;i<6;i++){
     const [a,b]=chamberFaceIdx[i];
     const mat=gun.chambers[i]?12:13;
     for(let v=a;v<b;v++)gunBase[v].m=mat;
   }
+  // scale the WHITE MUZZLE-FLASH STAR: full on the fire frame(s), collapsed to a point
+  // (invisible) otherwise. Hard on/off => a 1-2 frame action mark. No allocation.
+  {
+    const fs=(gun.muzzle>0)?1.0:0.0;
+    const cx=GUN_MUZZLE[0], cy=GUN_MUZZLE[1], cz=GUN_MUZZLE[2];
+    let bi=0;
+    for(const [a,b] of gunFlashIdx){
+      for(let v=a;v<b;v++){
+        const g=gunBase[v];
+        g.p[0]=cx+(gunFlashBase[bi]  -cx)*fs;
+        g.p[1]=cy+(gunFlashBase[bi+1]-cy)*fs;
+        g.p[2]=cz+(gunFlashBase[bi+2]-cz)*fs;
+        bi+=3;
+      }
+    }
+  }
   writeGunArr();
   device.queue.writeBuffer(gunVB,0,gunArr);
 
   // model transform: base position in front of camera, plus recoil rise, sway,
-  // bob, and cylinder swing-out during reload.
+  // bob, and cylinder swing-out during reload. The real-revolver mesh is bigger than
+  // the old block, so a uniform scale (GS) frames it heavy in the lower-right without
+  // filling the screen. A base yaw cant angles the barrel across the frame (classic
+  // FPS ready pose) so recoil (barrel rises) reads against the frame.
   m4id(gunModel);
-  // place: x right, y down a bit, z forward (negative)
-  const px= 0.16 + player.weaponSwayX*0.5;
-  const py= -0.22 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
+  const GS=0.55;                               // overall gun scale (mesh is ~1.6u long)
+  // place: x right, y down, z forward (negative). Sits low-right, barrel down-alley.
+  // py raised so the fat cylinder/drum (the hero detail) clears the bottom of frame.
+  const px= 0.17 + player.weaponSwayX*0.5;
+  const py= -0.15 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
             - player.weaponSwayY*0.4;
-  const pz= -0.55 + player.weaponRise*0.3;
+  const pz= -0.42 + player.weaponRise*0.3;
   // apply a little pitch from recoil to tilt the muzzle up
   const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3;
   const ct=Math.cos(-tilt),st=Math.sin(-tilt);
-  // rotation about X (pitch) baked into model
-  gunModel[5]=ct;gunModel[6]=st;gunModel[9]=-st;gunModel[10]=ct;
+  // base yaw cant (barrel angled slightly left-across-frame) + reload swing-out.
+  const openYaw=gun.cylOpen*0.5 + 0.12;        // 0.12 = canted ready pose
+  const cy=Math.cos(openYaw), sy=Math.sin(openYaw);
+  // compose scale * yaw(Y) * pitch(X) by hand into the 3x3 (column-major), no alloc.
+  // pitch rows: Ry(tilt) about X. Then yaw about Y. Fold GS onto every axis.
+  gunModel[0]=GS*cy;        gunModel[1]=0;        gunModel[2]=GS*(-sy);
+  gunModel[4]=GS*(sy*st);   gunModel[5]=GS*ct;    gunModel[6]=GS*(cy*st);
+  gunModel[8]=GS*(sy*ct);   gunModel[9]=GS*(-st); gunModel[10]=GS*(cy*ct);
   gunModel[12]=px;gunModel[13]=py;gunModel[14]=pz;
-
-  // cylinder swing-out: when reloading, tilt the whole gun & "open" feel.
-  // (Represented by a yaw tilt proportional to cylOpen for readability.)
-  const openYaw=gun.cylOpen*0.5;
-  const cyA=Math.cos(openYaw),syA=Math.sin(openYaw);
-  // compose a yaw rotation into the model (about Y)
-  const m00=gunModel[0],m02=gunModel[8],m20=gunModel[2],m22=gunModel[10];
-  gunModel[0]=m00*cyA+m02*syA; gunModel[8]=-m00*syA+m02*cyA;
-  // (kept lightweight; full matrix compose would be overkill here)
 
   // projection for the gun (narrower FOV so it reads big & heavy)
   m4persp(gunProj,0.9,cvs.width/cvs.height,0.01,10);
@@ -1770,6 +2059,7 @@ function frame(now){
 
   if(pointerLocked && !player.dead){
     if(gun.fireTimer>0)gun.fireTimer-=dt;
+    if(gun.muzzle>0)gun.muzzle-=dt;    // decay the white muzzle-flash window (visual)
     updateMovement(dt);
     updateReload(dt);
     updateTraje(dt);
@@ -1811,27 +2101,113 @@ window.__noir_dbg = {
   // Put El Traje in a clean, cover-free spot standing fully exposed and lit, then
   // pose the camera a few units in front at eye level — a portrait pose to judge
   // the hatted silhouette + white rim. (Verification only; no FSM/gameplay change.)
-  poseOnTraje(dist=4.2){
+  poseOnTraje(dist=2.6){
     const tx=-2.0, tz=8.0;              // near the LIT (+x-facing) wall so the dark
+    attachCount=0; attachHead=0;        // clear any staged attached blood for a clean read
     traje.x=tx; traje.z=tz; traje.lean=0; traje.flinch=0; traje.state="idle"; traje.stateT=0;
+    trajePose.crouch=0; trajePose.armT=0; trajePose.flashT=0; traje.muzzle=0;
     writeTrajeArr(tx, tz);              // re-bake the mesh at the clean pose
     updateTrajeCollider(0);
-    // stand off to the +x side and look back toward the figure so it is framed
-    // against bright paper wall (clean white rim read), not against cover.
-    player.pos[0]=tx+1.2; player.pos[1]=T.EYE_HEIGHT; player.pos[2]=tz-dist;
-    player.yaw=Math.PI-0.22;            // face toward the figure, slight angle
-    player.pitch=0.02;
+    // stand in FRONT of him (-z) slightly to his +x key side and look at his FACE so
+    // the front-face marks (under-brim line, eye glints, lapel) read; close framing.
+    player.pos[0]=tx+0.55; player.pos[1]=1.45; player.pos[2]=tz-dist;
+    player.yaw=Math.PI-0.12;            // face toward the figure, slight angle
+    player.pitch=0.12;
     player.recoilPitch=0; player.recoilYaw=0;
+    updateCamera(0.016);
   },
-  // splatter red flesh blood across El Traje's chest/coat facing the camera (-z)
+  // stage the revolver mid-RELOAD with the cylinder swung out + a mix of loaded/empty
+  // chambers, so a still can judge the in-world 6-chamber readout. (Visual pose only;
+  // does not run the reload FSM — purely sets cylOpen + chamber flags for the shot.)
+  poseReload(){
+    gun.cylOpen=1.0;
+    gun.chambers=[true,false,true,false,false,true]; gun.loaded=3;
+  },
+  // splatter red flesh blood across El Traje's chest/coat facing the camera (-z).
+  // Routes through the hitscan flesh path so the blood ATTACHES to the figure.
   bloodOnTraje(){
     const cx=traje.x, cz=traje.z;
     for(let i=0;i<12;i++){
       const a=i*0.618;
       const ox=Math.cos(a*6.28)*0.30, oy=1.05+Math.sin(a*6.28)*0.60;
-      addBlood(cx+ox, oy, cz-0.48, 0,0,-1, 0.26+((i*7)%5)*0.03, 0.12+i*0.07);
+      spawnFleshBloodAttached(cx+ox, oy, cz-0.48, 0,0,-1, 0.26+((i*7)%5)*0.03, 0.12+i*0.07);
     }
   },
+  // VISUAL-POSE probe: freeze El Traje mid-peek with the gun arm raised and the
+  // white muzzle flash lit, so a still can judge the duck/fire/flash read. Touches
+  // ONLY the visual pose + muzzle (no FSM/HP/timing). crouch<1 = risen, armT=1,
+  // flash on. Pass fire=false for a ducked (fully crouched, tucked) stalk pose.
+  poseFiring(fire=true){
+    traje.leanDir=1;
+    traje.state=fire?"peek":"stalk"; traje.lean=fire?0.9:0.0;
+    traje.muzzle=fire?0.09:0;
+    trajePose.crouch=fire?0.10:1.0;
+    trajePose.armT=fire?1.0:0.0;
+    trajePose.flashT=fire?1:0;
+    const leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+    writeTrajeArr(traje.x+leanOff, traje.z);
+    updateTrajeCollider(leanOff);
+    // frame the figure close & slightly to his key side so the gun arm + muzzle star read
+    player.pos[0]=traje.x+leanOff+1.3; player.pos[1]=1.72; player.pos[2]=traje.z-2.6;
+    player.yaw=Math.PI-0.30; player.pitch=-0.02;
+    player.recoilPitch=0; player.recoilYaw=0;
+    updateCamera(0.016);
+  },
+  // FRONT-ON firing view: stand dead in front (-z) of the firing figure so the white
+  // muzzle-flash star faces the camera (how the player actually sees it down-alley).
+  poseFiringFront(){
+    this.poseFiring(true);
+    const leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+    player.pos[0]=traje.x+leanOff+0.5; player.pos[1]=1.72; player.pos[2]=traje.z-3.0;
+    player.yaw=Math.PI-0.06; player.pitch=0.0;
+    player.recoilPitch=0; player.recoilYaw=0;
+    updateCamera(0.016);
+  },
+};
+
+// VERIFICATION-ONLY: proves attached blood MOVES WITH the figure. Adds a decal on
+// him, bakes its world x, shifts El Traje, re-bakes, and returns both world-x values
+// so a test can assert the blood tracked (delta ≈ the figure's shift).
+window.__bloodtest = function(){
+  attachCount=0; attachHead=0;
+  traje.x=0; traje.z=10; traje.alive=true; trajePose.crouch=0;
+  addAttachedBlood(0.2, 1.3, 9.6, 0,0,-1, 0.2, 0.3);   // decal on his chest
+  bakeAttachedBlood();
+  const x0=attachArr[0];                 // baked world x at pos 0
+  traje.x=5.0;                           // move him +5 in x
+  bakeAttachedBlood();
+  const x1=attachArr[0];                 // baked world x after the move
+  attachCount=0; attachHead=0;
+  return { x0:+x0.toFixed(3), x1:+x1.toFixed(3), delta:+(x1-x0).toFixed(3) };
+};
+
+// VERIFICATION-ONLY: hitbox precision. Poses El Traje, aims a ray from the player at
+// his visible CHEST and his HAT, and at empty air just beside/above him, returning
+// whether each ray registers an isTraje hit — so a test can assert the collider
+// matches the visible silhouette (hits land, near-misses don't).
+window.__hitboxtest = function(){
+  attachCount=0; attachHead=0;
+  traje.x=0; traje.z=10; traje.alive=true; trajePose.crouch=0; traje.lean=0; traje.leanDir=0;
+  writeTrajeArr(0,10); updateTrajeCollider(0);
+  const px=0, py=1.4, pz=2;               // player eye in front of him
+  function rayHitsTraje(tx,ty,tz){
+    const o=[px,py,pz];
+    let dx=tx-px,dy=ty-py,dz=tz-pz; const L=Math.hypot(dx,dy,dz); dx/=L;dy/=L;dz/=L;
+    const d=[dx,dy,dz];
+    let best=1e9, hitTraje=false;
+    for(const c of colliders){
+      const r=rayBox(o,d,c.min,c.max);
+      if(r.hit && r.t<best && r.t>0.05){ best=r.t; hitTraje=!!c.isTraje; }
+    }
+    return hitTraje;
+  }
+  return {
+    chest: rayHitsTraje(0, 1.5, 10),      // dead-center chest -> MUST hit
+    hat:   rayHitsTraje(0, 2.6, 10),      // the fedora crown -> MUST hit
+    shoulder: rayHitsTraje(0.40, 2.0,10), // broad shoulder edge -> should hit
+    missSide: rayHitsTraje(1.2, 1.5, 10), // well beside him -> must MISS
+    missHigh: rayHitsTraje(0, 3.4, 10),   // above the hat -> must MISS
+  };
 };
 
 // VERIFICATION-ONLY camera/figure probe for the lighting-capture harness. Writes

@@ -189,14 +189,19 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
     alb = 0.045;
   } else if(m<5.5){ // El Traje hat
     alb = 0.02;
-  } else { // matId 6 — the KEY LIGHT FIXTURE (blown-white emitter)
+  } else if(m<6.5){ // matId 6 — the KEY LIGHT FIXTURE (blown-white emitter)
+    alb = 1.0;
+  } else { // matId 7 — EL TRAJE WHITE MUZZLE-FLASH STAR (privileged white action-mark)
     alb = 1.0;
   }
 
   // the emitter reads as the SOURCE: force it to pure blown paper-white, bypassing
   // all shading/shadowing so the eye locks onto WHERE the light comes from.
-  let isEmitter = select(0.0, 1.0, m>5.5);
-  let isFigure = select(0.0, 1.0, m>3.5 && m<5.5);
+  let isEmitter = select(0.0, 1.0, m>5.5 && m<6.5);
+  // the figure covers the black coat/hat (4/5) AND its white action-marks (7): all
+  // ride the privileged figMask so post renders them as one bold ink mass + white marks.
+  let isFlash = select(0.0, 1.0, m>6.5);
+  let isFigure = select(0.0, 1.0, (m>3.5 && m<5.5) || isFlash>0.5);
 
   // =====================================================================
   // THE MULTI-LIGHT RIG (SDF ray-march per light). Several hard point lights down
@@ -232,6 +237,42 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
     var lit = amb + ndl*hardShadow*1.25;
     let rimWhite = rim*${ART.RIM_STRENGTH.toFixed(3)}*1.29*rimMult;
     c = alb*lit + rimWhite;
+
+    // === WHITE NEGATIVE-SPACE INTERIOR MARKS (turn the blob into a FIGURE) ========
+    // The muzzle-flash star (mat 7) is a pure white action-mark — force it white and
+    // skip the figure marks below.
+    if(isFlash > 0.5){
+      c = 1.0;
+    } else {
+      // Figure-LOCAL coords: the mesh is only translated in x/z (S.traje.xy is his
+      // leaned world pos), never rotated, so local = world - trajePos. y is world y.
+      let lx = i.wpos.x - S.traje.x;
+      let lz = i.wpos.z - S.traje.y;      // (S.traje.y holds his world z)
+      let ly = i.wpos.y;
+      let faceFront = step(N.z, -0.3);     // only mark faces that look toward -z (the camera/alley)
+      var white = 0.0;
+      // (1) KEY-SIDE RIM LIGHT: a thin white band down the +x (key-lit) edge of the
+      //     coat & hat — the single most Sin-City move (black mass, white rim edge).
+      let keySide = smoothstep(0.78, 1.0, N.x);          // faces pointing +x (the key side)
+      white = max(white, keySide * step(0.3, ly));
+      // (2) VERTICAL LAPEL / COAT LINE: a white seam splitting the torso down the
+      //     front center — reads a man in a coat, not a slab. Thin, on front faces.
+      let lapel = (1.0-smoothstep(0.012, 0.045, abs(lx))) * step(0.7, ly) * step(ly, 1.9) * faceFront;
+      white = max(white, lapel);
+      // (3) UNDER-BRIM LINE: a white horizontal break separating hat from face.
+      let underBrim = (1.0-smoothstep(0.015, 0.05, abs(ly-2.46))) * step(abs(lx),0.22) * faceFront;
+      white = max(white, underBrim);
+      // (4) TWO TINY EYE-GLINTS under the brim: two white marks in the black face.
+      let eyeY = abs(ly - 2.36);
+      let eyeL = (1.0-smoothstep(0.0,0.028, length(vec2<f32>(lx+0.055, eyeY))));
+      let eyeR = (1.0-smoothstep(0.0,0.028, length(vec2<f32>(lx-0.055, eyeY))));
+      white = max(white, (eyeL+eyeR) * faceFront);
+      // composite the marks: push those pixels to bright paper-white (above INK_T so
+      // post renders them white inside the privileged figure mass).
+      c = mix(c, 0.95, clamp(white,0.0,1.0));
+    }
+    // =============================================================================
+
     c = clamp(c,0.0,1.0);
     c = smoothstep(${ART.BLACK_POINT.toFixed(3)}, ${ART.WHITE_POINT.toFixed(3)}, c);
     c = smoothstep(0.18, 0.82, c);
