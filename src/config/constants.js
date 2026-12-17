@@ -105,4 +105,32 @@ export const ART = {
   // --- blood-preservation (route red AROUND the black/white threshold) ---
   CHROMA_GATE   : 0.085,  // min (R - max(G,B)) chroma to be treated as BLOOD (kept red)
   BLOOD_FLOOR   : 0.03,   // clamp so detected blood never crushes fully to black
+
+  // =========================================================================
+  // LIGHTING ENGINE (P0 — CHIAROSCURO). SDF ray-marched hard raking key light.
+  // The world shader builds an SDF of the alley (planes + a few boxes + El Traje
+  // as a dynamic box) and marches from each shaded point toward the key light.
+  // A blocked ray => the point is in cast shadow; shadowed + deep/occluded points
+  // are ALLOWED to dip env luminance below ENV_FLOOR into authored BLACK pools.
+  // The IRONCLAD rule holds structurally: shadow-black lives ONLY in the env
+  // register (figMask=0); El Traje's white outline shell always rings his black.
+  // =========================================================================
+  KEY_DIR_X     : -0.42,  // key light DIRECTION (points FROM light TO scene). Low & raking:
+  KEY_DIR_Y     : -0.62,  //   small |y| => low angle => LONG shadows down the corridor.
+  KEY_DIR_Z     :  0.66,  //   +z rakes down-alley (toward El Traje / far end).
+  SHADOW_STEPS  : 28,     // ray-march iterations toward the key (bounded = cheap).
+  SHADOW_MAXDIST: 48.0,   // max march distance (world units) before we call it "lit".
+  SHADOW_EPS    : 0.035,  // SDF hit epsilon (crisp hard edge, ~comic).
+  SHADOW_K      : 22.0,   // soft-shadow sharpness (HIGH = tiny ~1px penumbra, crisp).
+  SHADOW_BIAS   : 0.06,   // start the march this far off the surface (self-shadow guard).
+  // --- how shadow becomes authored BLACK in the env ---
+  SHADOW_DARK   : 0.70,   // how far a fully-shadowed env point is pulled DOWN (0..1).
+  POOL_DEPTH_Z  : 20.0,   // z beyond which shadow is allowed to pool toward full black.
+  POOL_DEPTH_FADE:26.0,   // z over which the depth gate ramps fully in (deep = blackest).
+  POOL_FLOOR    : 0.06,   // deepest env luminance a focal black pool may reach (near ink).
+  BLOWN_NDL     : 0.985,  // key·normal above this clips the surface to pure paper white (RARE — only near-perfect head-on, so contours survive).
+  // --- post-pass shadow-pool dilation + light shaft ---
+  POOL_DILATE   : 2.0,    // px radius the dark-pool mask is dilated (kills speckle -> masses).
+  SHAFT_INTENSITY:0.14,   // white light-shaft additive strength (subtle — must not wash the page).
+  SHAFT_WIDTH   : 0.16,   // half-width of the shaft wedge in screen space (0..1).
 };

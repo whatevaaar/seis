@@ -522,8 +522,8 @@ async function boot(){
 /* ---- shared uniform buffers (allocated once, written per-frame) ---- */
 let uboScene,uboShadow,worldVB,bloodVB,sparkVB,gunVB,quadVB,trajeVB,postUBO;
 const postData=new Float32Array(4);   // frame, invW, invH, time
-const SCENE_FLOATS=  // mat viewProj(16) + lightViewProj(16) + lightDir(4) + camPos(4) + params(4)
-  16+16+4+4+4;
+const SCENE_FLOATS=  // viewProj(16)+lightVP(16)+lightDir(4)+camPos(4)+params(4)+traje(4)
+  16+16+4+4+4+4;
 const sceneData=new Float32Array(SCENE_FLOATS);
 const shadowData=new Float32Array(16);
 
@@ -1317,6 +1317,13 @@ function render(dt){
   // params.z = El Traje outline-shell normal push (world units). The world shader
   // ignores params.z, so this only affects the figure's inverted-hull outline.
   sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=0.045;sceneData[43]=0;
+  // traje dynamic SDF: current leaned world x/z (feet y=0), top height, alive flag.
+  // Lets the world-shader ray-march produce El Traje's REAL cast shadow on the floor.
+  const _leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+  sceneData[44]=traje.x+_leanOff;
+  sceneData[45]=traje.z;
+  sceneData[46]=traje.alive?TRAJE_TOP:0.0;
+  sceneData[47]=traje.alive?1.0:0.0;
   device.queue.writeBuffer(uboScene,0,sceneData);
   shadowData.set(lightVP,0);
   device.queue.writeBuffer(uboShadow,0,shadowData);
@@ -1602,6 +1609,18 @@ window.__noir_dbg = {
       addBlood(cx+ox, oy, cz-0.48, 0,0,-1, 0.26+((i*7)%5)*0.03, 0.12+i*0.07);
     }
   },
+};
+
+// VERIFICATION-ONLY camera/figure probe for the lighting-capture harness. Writes
+// camera + El Traje world position directly so a shot can be posed looking down the
+// alley to judge cast shadows / pools. Touches NO FSM / weapon / HP / timing state.
+window.__probe = function(px,py,pz,yaw,pitch,tx,tz){
+  player.pos[0]=px; player.pos[1]=py; player.pos[2]=pz;
+  player.yaw=yaw; player.pitch=pitch;
+  player.recoilPitch=0; player.recoilYaw=0;
+  traje.x=tx; traje.z=tz; traje.lean=0; traje.flinch=0;
+  writeTrajeArr(tx,tz); updateTrajeCollider(0);
+  updateCamera(0.016);
 };
 
 let booted=false;

@@ -46,6 +46,18 @@ const PAPER_G  : f32 = ${ART.PAPER_GUARD.toFixed(4)};
 const EDGE_STR : f32 = ${ART.EDGE_STRENGTH.toFixed(4)};
 const EDGE_TH  : f32 = ${ART.EDGE_THRESH.toFixed(4)};
 const EDGE_SFT : f32 = ${ART.EDGE_SOFT.toFixed(4)};
+const POOL_DIL : f32 = ${ART.POOL_DILATE.toFixed(2)};
+const SHAFT_I  : f32 = ${ART.SHAFT_INTENSITY.toFixed(4)};
+const SHAFT_W  : f32 = ${ART.SHAFT_WIDTH.toFixed(4)};
+const POOL_FL  : f32 = ${ART.POOL_FLOOR.toFixed(4)};
+
+// read just the alpha mask (privileged-black channel) at a uv.
+fn maskAt(uv:vec2<f32>)->f32{ return textureSample(srcTex, srcSmp, uv).a; }
+// env authored-black-pool strength at a uv (figure pixels excluded).
+fn poolSample(uv:vec2<f32>)->f32{
+  let a = textureSample(srcTex, srcSmp, uv).a;
+  return select(a / 0.49, 0.0, a >= 0.5);
+}
 
 fn lumAt(uv:vec2<f32>)->f32{
   let c = textureSample(srcTex, srcSmp, uv).rgb;
@@ -63,11 +75,31 @@ fn fs(i:VsOut)->@location(0) vec4<f32>{
   // white paper, black only on sobel contour). We also sample the figure mask
   // in a tiny neighborhood so the figure's inked silhouette is never eroded by
   // the env-whitening at its border.
-  var figMask = srcFull.a;
-  figMask = max(figMask, textureSample(srcTex, srcSmp, i.uv+vec2<f32>( texel.x,0.0)).a);
-  figMask = max(figMask, textureSample(srcTex, srcSmp, i.uv+vec2<f32>(-texel.x,0.0)).a);
-  figMask = max(figMask, textureSample(srcTex, srcSmp, i.uv+vec2<f32>(0.0, texel.y)).a);
-  figMask = max(figMask, textureSample(srcTex, srcSmp, i.uv+vec2<f32>(0.0,-texel.y)).a);
+  // The alpha mask now encodes TWO signals (see world.js):
+  //   a >= 0.5  => FIGURE (privileged solid black, post inks it as before).
+  //   0 < a < 0.5 => ENVIRONMENT AUTHORED BLACK POOL (strength = a/0.49), which
+  //                  lets this env pixel dip below the paper floor into the ink band.
+  let aC = srcFull.a;
+  // --- FIGURE mask: 1px dilation so the inked silhouette is never eroded ---
+  var figMask = select(0.0, 1.0, aC >= 0.5);
+  figMask = max(figMask, select(0.0,1.0, maskAt(i.uv+vec2<f32>( texel.x,0.0))>=0.5));
+  figMask = max(figMask, select(0.0,1.0, maskAt(i.uv+vec2<f32>(-texel.x,0.0))>=0.5));
+  figMask = max(figMask, select(0.0,1.0, maskAt(i.uv+vec2<f32>(0.0, texel.y))>=0.5));
+  figMask = max(figMask, select(0.0,1.0, maskAt(i.uv+vec2<f32>(0.0,-texel.y))>=0.5));
+
+  // --- SHADOW-POOL mask: DILATE by POOL_DIL px (a cross of taps) so the authored
+  //     black forms LARGE CONNECTED MASSES, never high-frequency speckle. We only
+  //     count env pools (a<0.5); figure pixels (a>=0.5) are excluded from pooling. ---
+  let dstep = texel * POOL_DIL;
+  var pool = poolSample(i.uv);
+  pool = max(pool, poolSample(i.uv+vec2<f32>( dstep.x, 0.0)));
+  pool = max(pool, poolSample(i.uv+vec2<f32>(-dstep.x, 0.0)));
+  pool = max(pool, poolSample(i.uv+vec2<f32>(0.0,  dstep.y)));
+  pool = max(pool, poolSample(i.uv+vec2<f32>(0.0, -dstep.y)));
+  pool = max(pool, poolSample(i.uv+vec2<f32>( dstep.x*0.7,  dstep.y*0.7)));
+  pool = max(pool, poolSample(i.uv+vec2<f32>(-dstep.x*0.7,  dstep.y*0.7)));
+  pool = max(pool, poolSample(i.uv+vec2<f32>( dstep.x*0.7, -dstep.y*0.7)));
+  pool = max(pool, poolSample(i.uv+vec2<f32>(-dstep.x*0.7, -dstep.y*0.7)));
 
   // ---- BLOOD DETECTION: red chroma routes AROUND the black/white threshold ----
   // chroma = how much the red channel exceeds the brighter of green/blue.
@@ -116,6 +148,11 @@ fn fs(i:VsOut)->@location(0) vec4<f32>{
   // contour pass below. (A very dark env pixel, e.g. deep focal shadow, may still
   // dip via the same threshold for a sparse accent.)
   var bwEnv = smoothstep(0.30, 0.52, lum);   // light-gray env -> paper white; only genuinely dark dips
+  // AUTHORED BLACK POOLS: where the dilated shadow-pool mask says so, drive the env
+  // toward solid ink — as a LARGE CONNECTED MASS (dilation already killed speckle).
+  // This is the deliberate focal darkness at depth / behind cover. The figure is
+  // excluded from the pool mask, so pool-black never originates from the figure.
+  bwEnv = min(bwEnv, 1.0 - smoothstep(0.30, 0.6, pool));
 
   // choose register by the privileged-black mask
   var bw = mix(bwEnv, bwFig, figMask);
@@ -140,6 +177,19 @@ fn fs(i:VsOut)->@location(0) vec4<f32>{
   bw = clamp(bw + grain, 0.0, 1.0);
 
   bw = clamp(bw, INK_GUARD, PAPER_G);
+
+  // ---- WHITE LIGHT-SHAFT: one hard screen-space wedge of light cutting down the
+  //      frame, aligned to the raking key (upper-left -> lower-right diagonal). It
+  //      is ADDITIVE and only lifts non-ink pixels, so it reads as a shaft of paper
+  //      light giving the frame a focal spine and justifying the white blow-out. It
+  //      is strongest in the upper band (the "source") and fades downward. ----
+  // signed distance from the shaft's center axis (a diagonal raking line).
+  let axis = (i.uv.x - 0.5) + (i.uv.y - 0.18)*0.42;   // diagonal, source near top
+  let band = 1.0 - smoothstep(0.0, SHAFT_W, abs(axis));
+  let fallV = 1.0 - smoothstep(0.08, 0.95, i.uv.y);   // brightest near the top source
+  let shaft = band * fallV * SHAFT_I;
+  // only lift pixels that are already paper-ish (don't wash ink lines / pools / figure)
+  bw = clamp(bw + shaft * smoothstep(0.45, 0.9, bw) * (1.0 - figMask), 0.0, 1.0);
 
   // ---- compose: paper/ink in grayscale, then re-inject BLOOD RED on top ----
   var outc = vec3<f32>(bw, bw, bw);

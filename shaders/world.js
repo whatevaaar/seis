@@ -1,7 +1,16 @@
 import { ART } from "../src/config/constants.js";
 
-// World shader: B&W Sin-City lighting. Hard directional light + hard shadow map.
-// Blood (mat<0 encoded via instance) handled separately. Here matId drives albedo.
+// World shader: B&W Sin-City lighting + SDF RAY-MARCHED HARD RAKING KEY LIGHT.
+//
+// On top of the existing shadow-map directional term, each shaded ENVIRONMENT
+// point marches a ray toward a single hard, LOW-ANGLE key light through an SDF of
+// the alley (floor/walls/ceiling planes + a handful of cover boxes + El Traje as a
+// DYNAMIC box fed via uniforms). A blocked ray => the point sits in a LONG crisp
+// cast shadow. Shadowed + deep/occluded points are allowed to dip env luminance
+// below ENV_FLOOR into AUTHORED BLACK pools (focal darkness at depth / behind
+// cover) — but the figure (mats 4/5) stays the privileged solid-black ink mass
+// ringed by its white outline shell, so figure-black and shadow-black never touch
+// without a white line between them.
 export const worldWGSL=`
 struct Scene{
   viewProj: mat4x4<f32>,
@@ -9,6 +18,7 @@ struct Scene{
   lightDir: vec4<f32>,
   camPos:   vec4<f32>,
   params:   vec4<f32>,   // x=time
+  traje:    vec4<f32>,   // x,z = El Traje world pos (feet y=0); z-comp .z=top height; .w=alive
 };
 @group(0) @binding(0) var<uniform> S: Scene;
 @group(0) @binding(1) var shadowMap: texture_depth_2d;
@@ -48,13 +58,67 @@ fn shadow(lp: vec4<f32>, ndl: f32)->f32{
   let uv = vec2<f32>(p.x*0.5+0.5, 0.5-p.y*0.5);
   if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.||p.z>1.0){return 1.0;}
   let bias = clamp(0.0016*tan(acos(clamp(ndl,0.0,1.0))),0.0005,0.004);
-  // 3x3 PCF but HARD edges dominate -> keep tight for Sin City contrast
   var s=0.0; let tx=1.0/2048.0;
   for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
     let o=vec2<f32>(f32(x),f32(y))*tx;
     s += textureSampleCompareLevel(shadowMap,shadowSmp,uv+o,p.z-bias);
   }}
   return s/9.0;
+}
+
+// =========================================================================
+// SDF OF THE ALLEY — planes + a small set of boxes for the cover geometry,
+// plus El Traje as a DYNAMIC box fed via the uniform. Kept cheap: a handful of
+// boxes, a bounded march. This mirrors the dominant shadow-casting masses of the
+// real level (the cover spots + the figure), which is all the chiaroscuro needs.
+// =========================================================================
+fn sdBox(p: vec3<f32>, c: vec3<f32>, h: vec3<f32>)->f32{
+  let q = abs(p-c) - h;
+  return length(max(q, vec3<f32>(0.0))) + min(max(q.x,max(q.y,q.z)),0.0);
+}
+// scene distance. We DELIBERATELY do NOT include the floor/ceiling/walls here for
+// the shadow march: a raking key skimming the floor would otherwise self-occlude
+// the whole floor. Occluders are the UPRIGHT masses (cover + figure) that throw
+// the long readable shadows. Returns the nearest occluder distance.
+fn mapScene(p: vec3<f32>)->f32{
+  var d = 1e9;
+  // --- cover spots (bounding box per spot; matches src/main.js coverSpots) ---
+  // pillars (tall), crates (stacked), tables (upright slab). Half-extents are the
+  // outer bounds of each cluster so the cast shadow reads as one solid mass.
+  d = min(d, sdBox(p, vec3<f32>(-3.2, 3.25,  8.0), vec3<f32>(0.70, 3.50, 0.70))); // pillar
+  d = min(d, sdBox(p, vec3<f32>( 3.0, 3.25, 13.0), vec3<f32>(0.70, 3.50, 0.70))); // pillar
+  d = min(d, sdBox(p, vec3<f32>( 1.0, 0.95, 20.0), vec3<f32>(0.65, 1.00, 0.65))); // crate
+  d = min(d, sdBox(p, vec3<f32>(-2.4, 0.70, 22.0), vec3<f32>(1.00, 0.70, 0.30))); // table
+  d = min(d, sdBox(p, vec3<f32>(-4.0, 3.25, 27.0), vec3<f32>(0.70, 3.50, 0.70))); // pillar
+  d = min(d, sdBox(p, vec3<f32>( 3.4, 0.95, 30.0), vec3<f32>(0.65, 1.00, 0.65))); // crate
+  d = min(d, sdBox(p, vec3<f32>( 0.4, 0.70, 36.0), vec3<f32>(1.00, 0.70, 0.30))); // table
+  d = min(d, sdBox(p, vec3<f32>(-1.8, 0.95, 40.0), vec3<f32>(0.65, 1.00, 0.65))); // crate
+  d = min(d, sdBox(p, vec3<f32>( 3.0, 3.25, 45.0), vec3<f32>(0.70, 3.50, 0.70))); // pillar
+  d = min(d, sdBox(p, vec3<f32>(-3.4, 0.95, 48.0), vec3<f32>(0.65, 1.00, 0.65))); // crate
+  // --- El Traje as a DYNAMIC occluder: a tall thin box at his current pos. His
+  //     long cast shadow across the white floor IS the Sin-City menace + tell. ---
+  if(S.traje.w > 0.5){
+    let th = S.traje.z * 0.5;                              // half-height (.z holds top)
+    d = min(d, sdBox(p, vec3<f32>(S.traje.x, th, S.traje.y),
+                        vec3<f32>(0.34, max(th,0.1), 0.34)));
+  }
+  return d;
+}
+
+// soft hard-shadow ray-march (Inigo Quilez style) toward the key light. Returns
+// 1.0 = fully lit, 0.0 = fully shadowed. SHADOW_K is high => a tight ~1px penumbra
+// (crisp comic edge), not soft fill. Bounded steps => cheap.
+fn keyShadow(ro: vec3<f32>, rd: vec3<f32>)->f32{
+  var res = 1.0;
+  var t = ${ART.SHADOW_BIAS.toFixed(3)};
+  for(var i=0; i<${ART.SHADOW_STEPS|0}; i=i+1){
+    let h = mapScene(ro + rd*t);
+    if(h < ${ART.SHADOW_EPS.toFixed(3)}){ return 0.0; }
+    res = min(res, ${ART.SHADOW_K.toFixed(2)} * h / t);
+    t = t + clamp(h, 0.06, 1.2);
+    if(t > ${ART.SHADOW_MAXDIST.toFixed(1)}){ break; }
+  }
+  return clamp(res, 0.0, 1.0);
 }
 
 @fragment
@@ -64,52 +128,53 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
   let ndl = max(dot(N,L),0.0);
   let sh = shadow(i.lpos, ndl);
 
-  // base albedo per material. WHITE-PAPER register: surfaces default toward paper
-  // white; only the ink materials (the figure, hat) are near-black. The post pass
-  // makes the final black/white decision, so here we just need a clean luminance
-  // field: bright paper, dark figure, mid structure that the threshold can split.
+  // --- base albedo per material (white-paper register; figure near-black) ---
   var alb = 0.5;
   let m = i.mat;
-  if(m<0.5){ // ground: bright paper floor, very faint large-scale tone only
+  if(m<0.5){ // ground
     let g = vnoise(i.wpos.xz*0.35);
     alb = 0.86 - g*0.06;
-  } else if(m<1.5){ // walls: clean bright plaster paper; grime only as very low, large streaks
+  } else if(m<1.5){ // walls
     let streak = vnoise(vec2<f32>(i.wpos.x*0.8+i.wpos.z*0.8, i.wpos.y*0.25));
     alb = 0.96 - streak*0.08;
-  } else if(m<2.5){ // crates/tables: light card stock, plank lines kept subtle
+  } else if(m<2.5){ // crates/tables
     let pl = step(0.5, fract(i.wpos.y*2.0 + i.wpos.x*0.2))*0.06;
     alb = 0.74 + pl;
-  } else if(m<3.5){ // pillars: pale stone, soft flute shading
+  } else if(m<3.5){ // pillars
     let flute = abs(sin((i.wpos.x+i.wpos.z)*4.0))*0.12;
     alb = 0.90 - flute;
-  } else if(m<4.5){ // El Traje body: solid black INK silhouette (coat)
+  } else if(m<4.5){ // El Traje body
     alb = 0.045;
-  } else { // El Traje hat: dead black ink, crispest silhouette
+  } else { // El Traje hat
     alb = 0.02;
   }
 
-  let isFigure = select(0.0, 1.0, m>3.5);          // mats 4/5 = El Traje ink figure
+  let isFigure = select(0.0, 1.0, m>3.5);
 
-  // ===================================================================
-  // TWO LIGHT MODELS, by privilege:
-  //   ENVIRONMENT (mats 0-3): WHITE-PAPER register. Form is carried by the
-  //     sobel ink-contour pass + perspective, NOT by big solid-black fills.
-  //     So the directional term only DARKENS env surfaces down to a LIGHT-GRAY
-  //     floor (never near-black): a shaded wall is light gray paper with a
-  //     black ink edge, not a black mass. This is the whole fix — the env no
-  //     longer competes with the figure for "the black".
-  //   FIGURE (mats 4/5): the privileged solid-black ink mass. Stays near-black
-  //     regardless of lighting; its white rim shell keeps the silhouette clean.
-  // ===================================================================
+  // =====================================================================
+  // THE RAKING KEY LIGHT (SDF ray-march). One hard, low directional key. We
+  // march from the surface toward the key; a blocked ray = cast shadow. This is
+  // the chiaroscuro that was missing: long crisp shadows + El Traje's cast shadow.
+  // =====================================================================
+  let KEY = normalize(vec3<f32>(${ART.KEY_DIR_X.toFixed(3)}, ${ART.KEY_DIR_Y.toFixed(3)}, ${ART.KEY_DIR_Z.toFixed(3)}));
+  let Lk = -KEY;                               // direction FROM surface TO the key
+  let ndk = max(dot(N, Lk), 0.0);             // key diffuse term
+  // only env surfaces march (the figure is handled by its own register + shell).
+  var keyLit = 1.0;
+  if(isFigure < 0.5){
+    keyLit = keyShadow(i.wpos, Lk);
+  }
+
   let amb = ${ART.AMBIENT.toFixed(3)};
-  let hardShadow = smoothstep(0.30,0.60, sh);      // crush the penumbra (near-binary)
+  let hardShadow = smoothstep(0.30,0.60, sh);
 
   let viewDir = normalize(S.camPos.xyz - i.wpos);
   let rim = pow(1.0-max(dot(N,viewDir),0.0), ${ART.RIM_POWER.toFixed(3)});
 
   var c: f32;
+  var allowBlack = 0.0;   // >0 => this ENV pixel may dip below ENV_FLOOR (authored pool)
   if(isFigure > 0.5){
-    // FIGURE: solid black ink, strong white silhouette rim so it never merges.
+    // FIGURE: unchanged privileged solid-black ink + white rim.
     var lit = amb + ndl*hardShadow*1.25;
     let rimWhite = rim*${ART.RIM_STRENGTH.toFixed(3)}*1.29;
     c = alb*lit + rimWhite;
@@ -117,25 +182,53 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
     c = smoothstep(${ART.BLACK_POINT.toFixed(3)}, ${ART.WHITE_POINT.toFixed(3)}, c);
     c = smoothstep(0.18, 0.82, c);
   } else {
-    // ENVIRONMENT: stay on white paper. The lighting modulates brightness only
-    // within a LIGHT band [ENV_FLOOR .. 1.0]; it is never allowed near the ink
-    // zone. Lit faces -> pure paper white; shaded/away faces -> light gray that
-    // the post pass keeps WHITE (black appears only on sobel contour edges).
+    // ENVIRONMENT: white-paper register, now MODULATED BY THE RAKING KEY.
     let envFloor = ${ART.ENV_FLOOR.toFixed(3)};
-    // directional shading, remapped into [envFloor..1]
+    // the surface is "in key" when it faces the key AND the march reached the key.
+    let keyTerm = ndk * keyLit;                 // 0 (shadowed/away) .. 1 (full key)
+    // base light band [envFloor..1], brightened by the shadow-map term as before
     let shade = envFloor + (1.0 - envFloor)*(0.5 + 0.5*ndl*hardShadow);
-    // keep the albedo variation as a faint tonal wash on top of the light floor
     c = clamp(alb, envFloor, 1.0) * shade;
-    // a subtle rim keeps crisp wall/pillar corners catching paper white
     c = c + rim*0.10;
     c = clamp(c, envFloor, 1.0);
+
+    // BLOWN HIGHLIGHTS: where the key hits a surface near head-on, clip to pure
+    // paper white (no line) — the white counterpart to the black pools.
+    let blown = smoothstep(${ART.BLOWN_NDL.toFixed(3)}, 1.0, keyTerm);
+    c = mix(c, ${ART.PAPER_GUARD.toFixed(3)}, blown);
+
+    // AUTHORED BLACK POOLS: keep the lit env on CLEAN PAPER WHITE (no muddy gray).
+    // A surface that the raking key CANNOT reach (ray blocked) is flagged as an
+    // authored black pool via the alpha mask; the post pass commits the dilated mask
+    // to SOLID BLACK as a connected mass. This keeps the frame BIMODAL (white paper
+    // vs black pool) instead of a CAD-gray wash. We DON'T dip luminance here (that
+    // made grays); the mask does the work downstream.
+    let inShadow = smoothstep(0.25, 0.75, 1.0 - keyLit);   // 1 where the key is blocked
+    // depth gate: near spawn stays navigable white; the far corridor pools black.
+    let depthGate = smoothstep(${ART.POOL_DEPTH_Z.toFixed(1)}, ${ART.POOL_DEPTH_FADE.toFixed(1)}, i.wpos.z);
+    // short cast shadows near cover still read: allow a pool wherever the key is
+    // DEEPLY blocked (a hard shadow core). Ramp it in with a little depth so the
+    // IMMEDIATE navigable area near the camera stays cleaner paper-white, while
+    // cover/far shadow still pools into bold connected black masses.
+    let coreGate = smoothstep(8.0, 16.0, i.wpos.z);
+    let corePool = smoothstep(0.7, 0.95, 1.0 - keyLit) * coreGate;
+    let poolAmt = max(inShadow * depthGate, corePool);
+    // gently bias luminance toward the floor so the masked area already reads dark
+    // (so the sobel seams inside the pool don't fight it), but let the MASK commit it.
+    c = mix(c, ${ART.POOL_FLOOR.toFixed(3)}, poolAmt * ${ART.SHADOW_DARK.toFixed(3)});
+    // export the authored-black-pool strength (for post dilation -> solid masses).
+    allowBlack = poolAmt;
   }
 
-  // guards: keep a sliver of ink and a sliver of paper so the frame can never go
-  // 100% white OR 100% black.
   c = clamp(c, ${ART.INK_GUARD.toFixed(3)}, ${ART.PAPER_GUARD.toFixed(3)});
-  // ALPHA = privileged-black mask: 1.0 for the figure (post may ink it solid),
-  // 0.0 for environment (post biases it to white paper + contour-only black).
-  return vec4<f32>(c,c,c,isFigure);
+  // ALPHA channel is the privileged-black mask: positive => figure (post inks it
+  // solid). We ENCODE the authored-shadow-pool strength as a SMALL NEGATIVE-free
+  // sub-range: figure=1.0; env pool strength lives in (0 .. 0.49] so post can tell
+  // "this env pixel is an authored black pool" (dilate it) from a plain figure.
+  var maskOut = isFigure;                       // 1.0 for the figure
+  if(isFigure < 0.5){
+    maskOut = allowBlack * 0.49;                // env pools: [0 .. 0.49]
+  }
+  return vec4<f32>(c,c,c, maskOut);
 }
 `;
