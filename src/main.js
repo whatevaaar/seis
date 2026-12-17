@@ -221,6 +221,20 @@ box(-3.2, 0.1, KFZ, 3.2, 5.6, KFZ+0.35, 6, false, false);
 // low point-source reads in 3D (a bright lamp hovering at chest/door height).
 box(-1.0, 1.9, KFZ-0.7, 1.0, 3.0, KFZ-0.3, 6, false, false);
 
+// ---- THE FILL LIGHTS' VISIBLE FIXTURES (motivated multi-light rig) ----
+// Each shorter-range fill light in ART.LIGHTS gets a small blown-white ceiling lamp
+// (matId 6) at its position so the viewer reads WHERE each pool of visibility comes
+// from. The hero doorway (last light) is the big glare above; these are the hung
+// lamps that keep the navigable floor WHITE. Decoration only (no collide / no blood).
+for(let li=0; li<ART.LIGHTS.length; li++){
+  if(li===ART.HERO_LIGHT_IDX) continue;         // hero = the doorway glare already built
+  const [lx,ly,lz] = ART.LIGHTS[li];
+  // a small bright lamp housing hung at the light's position (a flat blown panel).
+  box(lx-0.55, ly-0.12, lz-0.45, lx+0.55, ly+0.05, lz+0.45, 6, false, false);
+  // a short stem up to the ceiling so it reads as a HUNG fixture, not a floating box.
+  box(lx-0.06, ly+0.05, lz-0.06, lx+0.06, 8.2, lz+0.06, 6, false, false);
+}
+
 /* ---- the DUMMY: hatted noir silhouette placeholder for "El Traje" ---- */
 function makeDummy(x,z){
   const y0=0;
@@ -340,6 +354,101 @@ const trajeCover=[
   {x:-1.8, z:40, w:0.75}, {x: 3.0, z:45, w:0.55},
   {x:-3.4, z:48, w:0.75},
 ];
+
+/* ===========================================================================
+   litLevel(wx,wy,wz) — CPU MIRROR of the world-shader multi-light rig.
+   Given a WORLD position, returns how LIT that point is: 0 = full shadow (every
+   in-range light is occluded), 1 = fully lit (some light reaches it unoccluded).
+   It tests the SAME ART.LIGHTS array + the SAME SDF occluders (cover boxes + the
+   DYNAMIC El Traje box) + the SAME hard-shadow sphere-march as world.js, so a
+   gameplay/stealth query stays CONSISTENT with what the player SEES on screen.
+
+   A FOLLOW-UP STEALTH PASS should call litLevel(x, y, z) at e.g. the player's
+   chest/feet (y ~ 0.1..1.0) each frame: a LOW return (~0) => the player stands in
+   an authored black pool (hidden); ~1 => lit (visible). It reads the live `traje`
+   position, so El Traje's own cast shadow counts as cover too. Zero per-frame
+   allocation: all scratch is module-level, reused on every call.
+   =========================================================================== */
+// --- SDF occluders, mirrored from world.js mapScene() (cover masses, NOT the
+//     floor/walls — a raking light would otherwise self-occlude the whole floor).
+//     Each: [cx, cy, cz, hx, hy, hz]. Keep in lock-step with shaders/world.js.
+const LIT_BOXES = [
+  [-3.2, 3.25,  8.0, 0.70, 3.50, 0.70], // pillar
+  [ 3.0, 3.25, 13.0, 0.70, 3.50, 0.70], // pillar
+  [ 1.0, 0.95, 20.0, 0.65, 1.00, 0.65], // crate
+  [-2.4, 0.70, 22.0, 1.00, 0.70, 0.30], // table
+  [-4.0, 3.25, 27.0, 0.70, 3.50, 0.70], // pillar
+  [ 3.4, 0.95, 30.0, 0.65, 1.00, 0.65], // crate
+  [ 0.4, 0.70, 36.0, 1.00, 0.70, 0.30], // table
+  [-1.8, 0.95, 40.0, 0.65, 1.00, 0.65], // crate
+  [ 3.0, 3.25, 45.0, 0.70, 3.50, 0.70], // pillar
+  [-3.4, 0.95, 48.0, 0.65, 1.00, 0.65], // crate
+];
+const LIT_EPS    = ART.SHADOW_EPS;
+const LIT_BIAS   = ART.SHADOW_BIAS;
+const LIT_STEPS  = ART.SHADOW_STEPS|0;
+const LIT_MAXD   = ART.SHADOW_MAXDIST;
+const LIT_K      = ART.SHADOW_K;
+const LIT_SOFT   = ART.LIGHT_RANGE_SOFT;
+function _sdBox(px,py,pz, cx,cy,cz, hx,hy,hz){
+  const qx=Math.abs(px-cx)-hx, qy=Math.abs(py-cy)-hy, qz=Math.abs(pz-cz)-hz;
+  const mx=Math.max(qx,0), my=Math.max(qy,0), mz=Math.max(qz,0);
+  const outside=Math.sqrt(mx*mx+my*my+mz*mz);
+  const inside=Math.min(Math.max(qx,Math.max(qy,qz)),0);
+  return outside+inside;
+}
+function _litMapScene(px,py,pz){
+  let d=1e9;
+  for(let i=0;i<LIT_BOXES.length;i++){
+    const b=LIT_BOXES[i];
+    const dd=_sdBox(px,py,pz, b[0],b[1],b[2], b[3],b[4],b[5]);
+    if(dd<d) d=dd;
+  }
+  // DYNAMIC El Traje occluder (same as the shader's uniform-fed box)
+  if(traje.alive){
+    const th=TRAJE_TOP*0.5;
+    const _leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+    const dd=_sdBox(px,py,pz, traje.x+_leanOff, th, traje.z, 0.34, Math.max(th,0.1), 0.34);
+    if(dd<d) d=dd;
+  }
+  return d;
+}
+// hard-shadow sphere-march toward one light; 1=lit, 0=blocked (mirrors keyShadow).
+function _litMarch(ox,oy,oz, dx,dy,dz, maxT){
+  let res=1.0;
+  let t=LIT_BIAS;
+  const lim=Math.min(maxT, LIT_MAXD);
+  for(let i=0;i<LIT_STEPS;i++){
+    if(t>lim) break;
+    const h=_litMapScene(ox+dx*t, oy+dy*t, oz+dz*t);
+    if(h<LIT_EPS) return 0.0;
+    res=Math.min(res, LIT_K*h/t);
+    t+=Math.min(Math.max(h,0.06),1.2);
+  }
+  return res<0?0:(res>1?1:res);
+}
+function litLevel(wx,wy,wz){
+  let anyReach=0.0;
+  const L=ART.LIGHTS;
+  for(let i=0;i<L.length;i++){
+    const lx=L[i][0], ly=L[i][1], lz=L[i][2], rng=L[i][3];
+    let tx=lx-wx, ty=ly-wy, tz=lz-wz;
+    const dist=Math.sqrt(tx*tx+ty*ty+tz*tz);
+    if(dist>rng) continue;                 // out of range => skip (cheap)
+    const inv=1.0/Math.max(dist,1e-4);
+    tx*=inv; ty*=inv; tz*=inv;
+    // soft range falloff (edge of the pool), identical to the shader
+    const a=rng*(1.0-LIT_SOFT), b=rng;
+    let s=(dist-a)/Math.max(b-a,1e-4); s=s<0?0:(s>1?1:s); s=s*s*(3-2*s);
+    const fall=1.0-s;
+    const vis=_litMarch(wx,wy,wz, tx,ty,tz, dist);
+    const reach=vis*fall;
+    if(reach>anyReach) anyReach=reach;
+  }
+  return anyReach;                          // 0 = full shadow, 1 = lit
+}
+// expose for the stealth follow-up pass + console probing / tests.
+if(typeof window!=="undefined"){ window.litLevel=litLevel; }
 
 /* ===========================================================================
    EL TRAJE — runtime AI (FSM + line-of-sight + hitscan fire at the player).

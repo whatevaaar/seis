@@ -123,10 +123,40 @@ export const ART = {
   // register (figMask=0); El Traje's white outline shell always rings his black.
   // =========================================================================
   // THE MOTIVATED KEY: a positioned point/spot. Shadows march toward THIS point,
-  // so they demonstrably radiate from the visible far-end fixture.
+  // so they demonstrably radiate from the visible far-end fixture. (This is now
+  // LIGHTS[last] — the dominant HERO doorway — kept as named constants because the
+  // shadow-map DIR + El Traje figure diffuse are still derived from it.)
   KEY_POS_X     :  0.0,   // far-end fixture, centered on the alley spine.
   KEY_POS_Y     :  2.4,   // LOW (chest/door height) => long raking shadows toward camera.
   KEY_POS_Z     : 57.5,   // far end of the corridor (back wall ~z=60) — the source.
+
+  // =========================================================================
+  // MULTI-LIGHT RIG (LIGHTING-AS-LEVEL-DESIGN). The single far key left the whole
+  // near-camera floor in a black "blanket" (occluded from the ONE source). The fix
+  // is AUTHORED lighting: several placed point lights of SHORTER RANGE spaced down
+  // the corridor so the navigable floor stays lit WHITE in most places, and shadow
+  // becomes a deliberate SHAPE only where geometry occludes ALL nearby in-range
+  // lights. A surface is lit if ANY in-range light reaches it unoccluded (SDF march
+  // per contributing light). Each light casts HARD shadows (SHADOW_K penumbra) so
+  // pools read as clean dramatic shapes, not soft mush.
+  //
+  // Each light = [x, y, z, range]. range = falloff radius (beyond it the light
+  // contributes nothing, so it is never marched => bounded cost). Lights are placed
+  // at ceiling height (y~7, below the 8.2 beams) BETWEEN cover columns so they don't
+  // self-occlude. The LAST light is the LOW far-end HERO doorway: long range + low y
+  // => it still throws the long raking hero shadows (El Traje's cast shadow) the
+  // design loves. The near light at z~2 is the BLANKET-KILLER (keeps spawn white).
+  // CPU litLevel() in src/main.js mirrors this EXACT array + SDF for the stealth pass.
+  LIGHTS : [
+    //  x,     y,    z,   range
+    [  0.0,  6.6,   2.0, 18.0 ],  // L0 — near-spawn fill (kills the black blanket)
+    [  2.6,  6.8,  15.0, 16.0 ],  // L1 — corridor fill (right), between cover @8/@13
+    [ -2.6,  6.8,  26.0, 16.0 ],  // L2 — corridor fill (left), mid-alley
+    [  2.6,  6.8,  38.0, 16.0 ],  // L3 — corridor fill (right), deep
+    [  0.0,  2.4,  57.5, 50.0 ],  // L4 — HERO far doorway (LOW, long range: raking shadows)
+  ],
+  LIGHT_RANGE_SOFT : 0.30,  // fraction of range over which the light fades out (soft edge of the pool, not the shadow).
+  HERO_LIGHT_IDX   : 4,     // index of the dominant hero light (drives the long shadows; others are fill).
   // Legacy DIRECTION knobs: kept so the shadow-MAP matrix + figure diffuse have a
   // sane global key direction. Derived to POINT FROM the far fixture back toward
   // the alley body (normalize(sceneCenter - KEY_POS)) so the shadow map AGREES with

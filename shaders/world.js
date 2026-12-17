@@ -105,12 +105,12 @@ fn mapScene(p: vec3<f32>)->f32{
   return d;
 }
 
-// soft hard-shadow ray-march (Inigo Quilez style) toward the key light POSITION.
+// soft hard-shadow ray-march (Inigo Quilez style) toward a light POSITION.
 // Returns 1.0 = fully lit, 0.0 = fully shadowed. We march from the surface toward
-// the key and STOP AT THE LIGHT (maxT = distance to the source): an occluder only
+// the light and STOP AT THE LIGHT (maxT = distance to the source): an occluder only
 // shadows the point if it sits BETWEEN the point and the light, so every shadow
-// radiates AWAY from the one visible source. SHADOW_K is high => a tight ~1px
-// penumbra (crisp comic edge). Bounded steps => cheap.
+// radiates AWAY from that source. SHADOW_K is high => a tight ~1px penumbra (crisp
+// comic edge). Bounded steps => cheap. Used per-light in the multi-light rig below.
 fn keyShadow(ro: vec3<f32>, rd: vec3<f32>, maxT: f32)->f32{
   var res = 1.0;
   var t = ${ART.SHADOW_BIAS.toFixed(3)};
@@ -123,6 +123,44 @@ fn keyShadow(ro: vec3<f32>, rd: vec3<f32>, maxT: f32)->f32{
     t = t + clamp(h, 0.06, 1.2);
   }
   return clamp(res, 0.0, 1.0);
+}
+
+// =========================================================================
+// THE MULTI-LIGHT RIG (authored lighting-as-level-design). Several placed point
+// lights of SHORTER RANGE spaced down the corridor. A surface is LIT (white) if
+// ANY in-range light reaches it unoccluded; it goes to a BLACK pool only where it
+// is occluded from (or out of range of) ALL lights. Each light marches the SAME
+// hard-shadow SDF => every pool is a crisp authored shape, not soft mush.
+// const array baked from ART.LIGHTS — must stay in lock-step with CPU litLevel().
+const LCOUNT : i32 = ${ART.LIGHTS.length};
+const LIGHTS = array<vec4<f32>, ${ART.LIGHTS.length}>(
+${ART.LIGHTS.map(l=>`  vec4<f32>(${l[0].toFixed(3)}, ${l[1].toFixed(3)}, ${l[2].toFixed(3)}, ${l[3].toFixed(3)})`).join(",\n")}
+);
+
+// litRig: given a world point + normal, returns a struct-free packed result via
+// out-params emulation. WGSL has no out-params, so we return the best (brightest)
+// contribution: x = max key diffuse term (ndl*shadow*rangeFalloff) across lights,
+// y = max UNoccluded, in-range reach (for the "is this pixel in an authored pool"
+// test) i.e. 1 if ANY light reaches it, 0 if every light is blocked/out-of-range.
+fn litRig(wp: vec3<f32>, N: vec3<f32>)->vec2<f32>{
+  var bestTerm = 0.0;    // brightest lit contribution (for highlights)
+  var anyReach = 0.0;    // 1 if ANY light reaches unoccluded & in range
+  for(var i=0; i<LCOUNT; i=i+1){
+    let Lp = LIGHTS[i].xyz;
+    let rng = LIGHTS[i].w;
+    let toL = Lp - wp;
+    let dist = length(toL);
+    if(dist > rng){ continue; }                 // out of range => never march (cheap)
+    let Ld = toL / max(dist, 1e-4);
+    let ndl = max(dot(N, Ld), 0.0);
+    // soft range falloff near the edge of the pool (NOT the shadow edge — that stays hard)
+    let fall = 1.0 - smoothstep(rng*(1.0-${ART.LIGHT_RANGE_SOFT.toFixed(3)}), rng, dist);
+    let vis = keyShadow(wp, Ld, dist);          // HARD shadow march toward THIS light
+    let reach = vis * fall;                      // in-range AND unoccluded
+    anyReach = max(anyReach, reach);
+    bestTerm = max(bestTerm, ndl * reach);
+  }
+  return vec2<f32>(bestTerm, anyReach);
 }
 
 @fragment
@@ -161,22 +199,19 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
   let isFigure = select(0.0, 1.0, m>3.5 && m<5.5);
 
   // =====================================================================
-  // THE RAKING KEY LIGHT (SDF ray-march). One hard, low directional key. We
-  // march from the surface toward the key; a blocked ray = cast shadow. This is
-  // the chiaroscuro that was missing: long crisp shadows + El Traje's cast shadow.
+  // THE MULTI-LIGHT RIG (SDF ray-march per light). Several hard point lights down
+  // the corridor. keyTerm = brightest lit contribution; keyLit = 1 if ANY in-range
+  // light reaches this surface unoccluded (=> lit WHITE), 0 if occluded from ALL
+  // (=> authored black pool). The near-spawn light keeps the near floor WHITE; the
+  // far HERO doorway still throws the long raking hero shadows (El Traje's cast
+  // shadow). Only env surfaces march (figure + emitter bypass).
   // =====================================================================
-  // The key is a POSITIONED source at the far end of the corridor (visible fixture).
-  let KEY_POS = vec3<f32>(${ART.KEY_POS_X.toFixed(3)}, ${ART.KEY_POS_Y.toFixed(3)}, ${ART.KEY_POS_Z.toFixed(3)});
-  let toKey = KEY_POS - i.wpos;                // vector FROM surface TO the key
-  let keyDist = length(toKey);
-  let Lk = toKey / max(keyDist, 1e-4);         // per-point direction TO the key
-  let ndk = max(dot(N, Lk), 0.0);             // key diffuse term
-  // only env surfaces march (the figure is handled by its own register + shell;
-  // the emitter is pure source and never shadows itself).
-  var keyLit = 1.0;
+  var rig = vec2<f32>(0.0, 1.0);               // x=bestTerm, y=anyReach (default lit)
   if(isFigure < 0.5 && isEmitter < 0.5){
-    keyLit = keyShadow(i.wpos, Lk, keyDist);   // march toward the ACTUAL light position
+    rig = litRig(i.wpos, N);
   }
+  let ndk = rig.x;                              // brightest diffuse term across lights
+  let keyLit = rig.y;                           // 1 = reached by SOME light, 0 = pooled
 
   let amb = ${ART.AMBIENT.toFixed(3)};
   let hardShadow = smoothstep(0.30,0.60, sh);
@@ -195,39 +230,34 @@ fn fs(i: VsOut)->@location(0) vec4<f32>{
     c = smoothstep(${ART.BLACK_POINT.toFixed(3)}, ${ART.WHITE_POINT.toFixed(3)}, c);
     c = smoothstep(0.18, 0.82, c);
   } else {
-    // ENVIRONMENT: white-paper register, now MODULATED BY THE RAKING KEY.
+    // ENVIRONMENT: white-paper register, MODULATED BY THE MULTI-LIGHT RIG.
     let envFloor = ${ART.ENV_FLOOR.toFixed(3)};
-    // the surface is "in key" when it faces the key AND the march reached the key.
-    let keyTerm = ndk * keyLit;                 // 0 (shadowed/away) .. 1 (full key)
+    // keyTerm already folds shadow + range falloff (litRig returns the brightest
+    // lit contribution across all lights).
+    let keyTerm = ndk;                          // 0 (shadowed/away/out-of-range) .. 1
     // base light band [envFloor..1], brightened by the shadow-map term as before
     let shade = envFloor + (1.0 - envFloor)*(0.5 + 0.5*ndl*hardShadow);
     c = clamp(alb, envFloor, 1.0) * shade;
     c = c + rim*0.10;
     c = clamp(c, envFloor, 1.0);
 
-    // BLOWN HIGHLIGHTS: where the key hits a surface near head-on, clip to pure
+    // BLOWN HIGHLIGHTS: where a light hits a surface near head-on, clip to pure
     // paper white (no line) — the white counterpart to the black pools.
     let blown = smoothstep(${ART.BLOWN_NDL.toFixed(3)}, 1.0, keyTerm);
     c = mix(c, ${ART.PAPER_GUARD.toFixed(3)}, blown);
 
     // AUTHORED BLACK POOLS: keep the lit env on CLEAN PAPER WHITE (no muddy gray).
-    // A surface that the raking key CANNOT reach (ray blocked) is flagged as an
+    // A surface that NO in-range light can reach (keyLit -> 0) is flagged as an
     // authored black pool via the alpha mask; the post pass commits the dilated mask
-    // to SOLID BLACK as a connected mass. This keeps the frame BIMODAL (white paper
-    // vs black pool) instead of a CAD-gray wash. We DON'T dip luminance here (that
-    // made grays); the mask does the work downstream.
-    let inShadow = smoothstep(0.30, 0.65, 1.0 - keyLit);   // 1 where the key is blocked (crisp edge)
-    // The dramatic long shadows the design loves live on the FLOOR (the cast
-    // shadows raking back toward the camera from the far source). We pool strongly
-    // on up-facing surfaces (the floor) and let the WALLS stay paper-white with
-    // contour, so the frame stays BIMODAL (bright paper + bold floor shadows)
-    // instead of crushing whole walls to muddy black. upFace ~ 1 on the floor.
+    // to SOLID BLACK as a connected mass. BIMODAL: white paper vs black pool. Because
+    // ANY light keeps a surface lit, the navigable floor stays WHITE and pools form
+    // ONLY where geometry occludes EVERY nearby light (behind cover, deep corners).
+    let inShadow = smoothstep(0.30, 0.65, 1.0 - keyLit);   // 1 where ALL lights blocked (crisp edge)
+    // Pool strongly on up-facing surfaces (the floor) and let the WALLS stay
+    // paper-white with contour => frame stays BIMODAL (bright paper + bold floor
+    // shadows) instead of crushing whole walls to muddy black. upFace ~ 1 on floor.
     let upFace = smoothstep(0.55, 0.95, N.y);
-    // keep the IMMEDIATE spawn area (very near camera / low z) navigable white, but
-    // let a cast shadow pool as soon as it is genuinely occluded past the first
-    // cover. No "far = black" depth bias anymore (the area by the source is BRIGHT).
-    let nearGate = smoothstep(3.0, 9.0, i.wpos.z);
-    let poolAmt = inShadow * upFace * nearGate;
+    let poolAmt = inShadow * upFace;
     // gently bias luminance toward the floor so the masked area already reads dark
     // (so the sobel seams inside the pool don't fight it), but let the MASK commit it.
     c = mix(c, ${ART.POOL_FLOOR.toFixed(3)}, poolAmt * ${ART.SHADOW_DARK.toFixed(3)});
