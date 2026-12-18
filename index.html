@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>SEIS — el callejón</title>
+<title>SEIS — el hotel</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;
     font-family:"Courier New",monospace;color:#cfcfcf;-webkit-user-select:none;user-select:none;}
@@ -11,11 +11,11 @@
   /* ---- HUD (DOM overlay, intentionally minimal) ---- */
   #hud{position:fixed;inset:0;pointer-events:none;}
   #cyl{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);
-    display:flex;gap:10px;align-items:center;}
-  .ch{width:16px;height:16px;border:2px solid #777;border-radius:50%;
+    display:flex;gap:8px;align-items:center;}
+  .ch{width:12px;height:12px;border:1.5px solid #dedede;border-radius:50%;
     box-shadow:0 0 0 1px #000;}
   .ch.l{background:#e8e8e8;border-color:#fff;}       /* loaded  */
-  .ch.e{background:transparent;border-color:#555;}   /* empty   */
+  .ch.e{background:transparent;border-color:#d4d4d4;}   /* empty   */
   .ch.active{box-shadow:0 0 10px 2px #d4111a,0 0 0 1px #000;border-color:#d4111a;}
   /* crosshair */
   #xh{position:fixed;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;
@@ -54,7 +54,7 @@
   #stlbl{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);
     font-family:"Courier New",monospace;font-size:13px;letter-spacing:.42em;
     opacity:0;text-shadow:0 1px 3px #000;transition:color .18s;}
-  #tip{position:fixed;left:14px;bottom:12px;font-size:12px;color:#8a8a8a;
+  #tip{display:none;position:fixed;left:14px;bottom:12px;font-size:12px;color:#8a8a8a;
     line-height:1.5;text-shadow:0 1px 2px #000;white-space:pre;}
   #start{position:fixed;inset:0;display:flex;flex-direction:column;
     align-items:center;justify-content:center;background:#000;cursor:pointer;z-index:5;}
@@ -91,361 +91,132 @@ CORRER  SHIFT     SALTAR  ESPACIO     REINICIAR  ENTER</div>
   <h1>SE<span class="r">I</span>S</h1>
   <p>Seis balas. La sangre es el único color — y se queda.<br>
      Pesado como el demonio. La recarga es el filo del cuchillo.<br><br>
-     Haz clic para fijar el ratón y entrar al callejón.</p>
-  <div class="go">ENTRAR AL CALLEJÓN</div>
+     WASD · Ratón · Clic: disparar · R: recargar<br>F/clic: ritmo · Clic der.: salir de recarga · Enter: reiniciar<br><br>Haz clic para fijar el ratón y entrar al hotel.</p>
+  <div class="go">ENTRAR AL HOTEL</div>
 </div>
 <div id="err"></div>
 <pre id="dbg"></pre>
 
 <script type="module">
 
-"use strict";(()=>{var f={MOVE_ACCEL:64,MOVE_MAX:5.2,SPRINT_MAX:8,GROUND_FRICTION:10,AIR_ACCEL:10,GRAVITY:24,JUMP_VEL:7.2,EYE_HEIGHT:1.68,CROUCH_NONE:0,BOB_FREQ:1.15,BOB_AMP_V:.008,BOB_AMP_H:.028,LOOK_SWAY:.9,LAND_KICK:.22,MOUSE_SENS:.0022,FIRE_COOLDOWN:.62,RECOIL_PITCH:.17,RECOIL_YAW:.028,RECOIL_RECOVER:7,WEAPON_RISE:.13,WEAPON_SETTLE:6,DAMAGE:60,BULLET_RANGE:120,RL_SWEEP_TIME:.7,RL_SWEET_CENTER:.76,RL_SWEET_WIDTH:.14,RL_TOLERANCE:.3,RL_PERFECT_CHAIN:.085,RL_SEAT_DELAY:.28,RL_JAM_PENALTY:.55,RL_OPEN_TIME:.22,RL_CLOSE_TIME:.18,BLOOD_MAX:512,BLOOD_PER_HIT_DUMMY:14,BLOOD_PER_HIT_WALL:5,SPARK_MAX:256,PLAYER_HP:3,TRAJE_HP:3,TRAJE_FLINCH_TIME:.26,TRAJE_DMG:1,AI_PEEK_TIME:.34,AI_PEEK_LEAN:.14,AI_PEEK_COOLDOWN:1.6,AI_REPOSITION_TIME:.9,AI_REACTION:.22,AI_FIRE_COOLDOWN:.55,AI_ACCURACY:.72,AI_AGGRO_PEEK_MULT:.35,AI_AGGRO_REACT_MULT:.5,AI_AGGRO_ACC_BONUS:.18,AI_AGGRO_PEEK_LONGER:1.5,AI_MOVE_SPEED:3.4,AI_LEAN_DIST:.65,TRAJE_START_Z:34,BLOOD_PER_HIT_TRAJE:16,STEALTH_CHEST_Y:1.4,STEALTH_ACCURACY_MIN:.22,STEALTH_DETECT_MIN:.3,STEALTH_EXPOSE_GAMMA:1.6},E={WHITE_POINT:.52,BLACK_POINT:.3,AMBIENT:.28,ENV_FLOOR:.62,INK_GUARD:.015,PAPER_GUARD:.985,RIM_STRENGTH:.95,RIM_POWER:3,STEALTH_ENEMY_RIM_MIN:.55,INK_THRESHOLD:.5,INK_BAND_WIDTH:.03,HALFTONE_SCALE:90,GRAIN_AMOUNT:.015,EDGE_STRENGTH:1,EDGE_THRESH:.16,EDGE_SOFT:.1,CHROMA_GATE:.085,BLOOD_FLOOR:.03,KEY_POS_X:0,KEY_POS_Y:2.4,KEY_POS_Z:57.5,LIGHTS:[[0,6.6,2,11.5],[2.6,6.8,15,10.5],[-2.6,6.8,26,10.5],[2.6,6.8,38,10.5],[0,2.4,57.5,50]],LIGHT_RANGE_SOFT:.3,HERO_LIGHT_IDX:4,KEY_DIR_X:0,KEY_DIR_Y:-.34,KEY_DIR_Z:-.94,SHADOW_STEPS:40,SHADOW_MAXDIST:64,SHADOW_EPS:.035,SHADOW_K:22,SHADOW_BIAS:.06,SHADOW_DARK:.7,POOL_DEPTH_Z:20,POOL_DEPTH_FADE:26,POOL_FLOOR:.06,BLOWN_NDL:.985,POOL_DILATE:2,SHAFT_INTENSITY:.14,SHAFT_WIDTH:.16};var R=(e=0,t=0,o=0)=>new Float32Array([e,t,o]);function Ge(e,t,o){let r=t[0],s=t[1],i=t[2],c=o[0],h=o[1],d=o[2];return e[0]=s*d-i*h,e[1]=i*c-r*d,e[2]=r*h-s*c,e}function Ne(e,t){let o=Math.hypot(t[0],t[1],t[2]);o<1e-8&&(o=1);let r=1/o;return e[0]=t[0]*r,e[1]=t[1]*r,e[2]=t[2]*r,e}function ga(e,t,o){return e[0]=t[0]-o[0],e[1]=t[1]-o[1],e[2]=t[2]-o[2],e}function xe(e){return e.fill(0),e[0]=e[5]=e[10]=e[15]=1,e}function ke(e,t,o){for(let r=0;r<4;r++)for(let s=0;s<4;s++){let i=0;for(let c=0;c<4;c++)i+=t[c*4+s]*o[r*4+c];e[r*4+s]=i}return e}function ht(e,t,o,r,s){xe(e);let i=1/Math.tan(t/2);return e[0]=i/o,e[5]=i,e[10]=s/(r-s),e[11]=-1,e[14]=r*s/(r-s),e[15]=0,e}function ro(e,t,o,r,s,i,c){return xe(e),e[0]=2/(o-t),e[5]=2/(s-r),e[10]=1/(i-c),e[12]=-(o+t)/(o-t),e[13]=-(s+r)/(s-r),e[14]=i/(i-c),e}function ft(e,t,o,r){let s=ya,i=xa,c=Aa;return ga(s,t,o),Ne(s,s),Ge(i,r,s),Ne(i,i),Ge(c,s,i),xe(e),e[0]=i[0],e[4]=i[1],e[8]=i[2],e[1]=c[0],e[5]=c[1],e[9]=c[2],e[2]=s[0],e[6]=s[1],e[10]=s[2],e[12]=-(i[0]*t[0]+i[1]*t[1]+i[2]*t[2]),e[13]=-(c[0]*t[0]+c[1]*t[1]+c[2]*t[2]),e[14]=-(s[0]*t[0]+s[1]*t[1]+s[2]*t[2]),e}var ya=R(),xa=R(),Aa=R();var F={hit:!1,t:0,px:0,py:0,pz:0,nx:0,ny:0,nz:0};function Fe(e,t,o,r){let s=-1/0,i=1/0,c=0,h=0,d=0;for(let l=0;l<3;l++){let p=1/(l===0?t[0]:l===1?t[1]:t[2]),u=e[l],w=o[l],g=r[l],v=(w-u)*p,y=(g-u)*p,A=-1;if(v>y){let I=v;v=y,y=I,A=1}if(v>s&&(s=v,c=l===0?A:0,h=l===1?A:0,d=l===2?A:0),y<i&&(i=y),s>i)return F.hit=!1,F}return s<0?(F.hit=!1,F):(F.hit=!0,F.t=s,F.px=e[0]+t[0]*s,F.py=e[1]+t[1]*s,F.pz=e[2]+t[2]*s,F.nx=c,F.ny=h,F.nz=d,F)}function io(){return{chambers:[!0,!0,!0,!0,!0,!0],loaded:6,fireTimer:0,reloading:!1,rlPhase:"idle",rlPhaseT:0,rlIndex:0,sweepT:0,cylOpen:0,cylSpin:0,lastSeatPerfect:!1}}function no(e){for(let t=0;t<6;t++)if(!e.chambers[t])return t;return-1}function lo(e,t){if(!e.reloading){if(e.loaded>=6){t.flashMsg("LLENO",.3,"#888");return}e.reloading=!0,e.rlPhase="open",e.rlPhaseT=0,e.rlIndex=no(e),e.sweepT=0,t.showReloadBar(f.RL_SWEET_CENTER,f.RL_SWEET_WIDTH)}}function co(e,t){e.reloading=!1,e.rlPhase="close",e.rlPhaseT=0,t.hideReloadBar()}function ho(e,t){if(!e.reloading||e.rlPhase!=="sweep")return!1;let o=e.sweepT,r=Math.abs(o-f.RL_SWEET_CENTER);return r<=f.RL_SWEET_WIDTH?(so(e,!0),!0):r<=f.RL_TOLERANCE?(so(e,!1),!0):(e.rlPhase="jam",e.rlPhaseT=0,t.flashMsg("SE TRAB\xD3",.3,"#d4111a"),!0)}function so(e,t){e.lastSeatPerfect=t,e.rlPhase="seat",e.rlPhaseT=0,e.cylSpin+=Math.PI/3}function _a(e,t){e.chambers[e.rlIndex]=!0,e.loaded++,t.syncCylHUD();let o=no(e);o<0||e.loaded>=6?(e.reloading=!1,e.rlPhase="close",e.rlPhaseT=0,t.hideReloadBar(),t.flashMsg("CARGADO",.35,"#ddd")):(e.rlIndex=o,e.sweepT=0,e.rlPhase="sweep",e.rlPhaseT=0)}function fo(e,t,o){if(e.cylSpin*=Math.pow(1e-4,t),e.rlPhase==="close"){e.rlPhaseT+=t,e.cylOpen=Math.max(0,1-e.rlPhaseT/f.RL_CLOSE_TIME),e.rlPhaseT>=f.RL_CLOSE_TIME&&(e.cylOpen=0,e.rlPhase="idle");return}if(!e.reloading){e.cylOpen=Math.max(0,e.cylOpen-t*5);return}if(e.rlPhase==="open")e.rlPhaseT+=t,e.cylOpen=Math.min(1,e.rlPhaseT/f.RL_OPEN_TIME),e.rlPhaseT>=f.RL_OPEN_TIME&&(e.cylOpen=1,e.rlPhase="sweep",e.sweepT=0,e.rlPhaseT=0);else if(e.rlPhase==="sweep")e.cylOpen=1,e.sweepT+=t/f.RL_SWEEP_TIME,e.sweepT>=1&&(e.sweepT=0,e.rlPhase="jam",e.rlPhaseT=0,o.flashMsg("...",.2,"#777"));else if(e.rlPhase==="seat"){e.rlPhaseT+=t;let r=e.lastSeatPerfect?f.RL_PERFECT_CHAIN:f.RL_SEAT_DELAY;e.rlPhaseT>=r&&_a(e,o)}else e.rlPhase==="jam"&&(e.rlPhaseT+=t,e.rlPhaseT>=f.RL_JAM_PENALTY&&(e.sweepT=0,e.rlPhase="sweep",e.rlPhaseT=0))}var po=`
+"use strict";(()=>{var u={MOVE_ACCEL:64,MOVE_MAX:5.2,SPRINT_MAX:8,GROUND_FRICTION:10,AIR_ACCEL:10,GRAVITY:24,JUMP_VEL:7.2,EYE_HEIGHT:1.68,CROUCH_NONE:0,BOB_FREQ:1.15,BOB_AMP_V:.008,BOB_AMP_H:.028,LOOK_SWAY:.9,LAND_KICK:.22,MOUSE_SENS:.0022,FIRE_COOLDOWN:.62,RECOIL_PITCH:.17,RECOIL_YAW:.028,RECOIL_RECOVER:7,WEAPON_RISE:.13,WEAPON_SETTLE:6,DAMAGE:60,BULLET_RANGE:120,RL_SWEEP_TIME:.7,RL_SWEET_CENTER:.76,RL_SWEET_WIDTH:.14,RL_TOLERANCE:.3,RL_PERFECT_CHAIN:.085,RL_SEAT_DELAY:.28,RL_JAM_PENALTY:.55,RL_OPEN_TIME:.22,RL_CLOSE_TIME:.18,BLOOD_MAX:512,BLOOD_PER_HIT_DUMMY:14,BLOOD_PER_HIT_WALL:5,SPARK_MAX:256,PLAYER_HP:3,TRAJE_HP:3,TRAJE_FLINCH_TIME:.26,TRAJE_DMG:1,AI_PEEK_TIME:.34,AI_PEEK_LEAN:.14,AI_PEEK_COOLDOWN:1.6,AI_REPOSITION_TIME:.9,AI_REACTION:.22,AI_FIRE_COOLDOWN:.55,AI_ACCURACY:.72,AI_AGGRO_PEEK_MULT:.35,AI_AGGRO_REACT_MULT:.5,AI_AGGRO_ACC_BONUS:.18,AI_AGGRO_PEEK_LONGER:1.5,AI_MOVE_SPEED:3.4,AI_LEAN_DIST:.65,TRAJE_START_Z:34,BLOOD_PER_HIT_TRAJE:16,STEALTH_CHEST_Y:1.4,STEALTH_ACCURACY_MIN:.22,STEALTH_DETECT_MIN:.3,STEALTH_EXPOSE_GAMMA:1.6},M={AMBIENT:.085,RIM_POWER:5,RIM_STRENGTH:.2,GRAIN_AMOUNT:.007,EDGE_STRENGTH:.12,EDGE_THRESH:.52,EDGE_SOFT:.22,CHROMA_GATE:.055,BLOOD_FLOOR:.02,INK_GUARD:.022,PAPER_GUARD:.965,LIGHTS:[[-3.8,2.9,1.1,8.5],[3.7,2.65,10.2,12],[-3.6,2.9,23.8,12.5],[3.2,2.9,36,13],[0,2.4,57.5,25]],HERO_LIGHT_IDX:4,KEY_DIR_X:0,KEY_DIR_Y:-.34,KEY_DIR_Z:-.94,LIGHT_RANGE_SOFT:.5,SHADOW_STEPS:40,SHADOW_MAXDIST:64,SHADOW_EPS:.035,SHADOW_K:22,SHADOW_BIAS:.08};var O=(e=0,t=0,o=0)=>new Float32Array([e,t,o]);function je(e,t,o){let a=t[0],s=t[1],i=t[2],c=o[0],d=o[1],f=o[2];return e[0]=s*f-i*d,e[1]=i*c-a*f,e[2]=a*d-s*c,e}function Xe(e,t){let o=Math.hypot(t[0],t[1],t[2]);o<1e-8&&(o=1);let a=1/o;return e[0]=t[0]*a,e[1]=t[1]*a,e[2]=t[2]*a,e}function Oa(e,t,o){return e[0]=t[0]-o[0],e[1]=t[1]-o[1],e[2]=t[2]-o[2],e}function Ge(e){return e.fill(0),e[0]=e[5]=e[10]=e[15]=1,e}function qe(e,t,o){for(let a=0;a<4;a++)for(let s=0;s<4;s++){let i=0;for(let c=0;c<4;c++)i+=t[c*4+s]*o[a*4+c];e[a*4+s]=i}return e}function Tt(e,t,o,a,s){Ge(e);let i=1/Math.tan(t/2);return e[0]=i/o,e[5]=i,e[10]=s/(a-s),e[11]=-1,e[14]=a*s/(a-s),e[15]=0,e}function _o(e,t,o,a,s,i,c){return Ge(e),e[0]=2/(o-t),e[5]=2/(s-a),e[10]=1/(i-c),e[12]=-(o+t)/(o-t),e[13]=-(s+a)/(s-a),e[14]=i/(i-c),e}function yt(e,t,o,a){let s=La,i=Ia,c=Ba;return Oa(s,t,o),Xe(s,s),je(i,a,s),Xe(i,i),je(c,s,i),Ge(e),e[0]=i[0],e[4]=i[1],e[8]=i[2],e[1]=c[0],e[5]=c[1],e[9]=c[2],e[2]=s[0],e[6]=s[1],e[10]=s[2],e[12]=-(i[0]*t[0]+i[1]*t[1]+i[2]*t[2]),e[13]=-(c[0]*t[0]+c[1]*t[1]+c[2]*t[2]),e[14]=-(s[0]*t[0]+s[1]*t[1]+s[2]*t[2]),e}var La=O(),Ia=O(),Ba=O();var z={hit:!1,t:0,px:0,py:0,pz:0,nx:0,ny:0,nz:0};function Ke(e,t,o,a){let s=-1/0,i=1/0,c=0,d=0,f=0;for(let l=0;l<3;l++){let p=1/(l===0?t[0]:l===1?t[1]:t[2]),h=e[l],_=o[l],x=a[l],m=(_-h)*p,v=(x-h)*p,T=-1;if(m>v){let C=m;m=v,v=C,T=1}if(m>s&&(s=m,c=l===0?T:0,d=l===1?T:0,f=l===2?T:0),v<i&&(i=v),s>i)return z.hit=!1,z}return s<0?(z.hit=!1,z):(z.hit=!0,z.t=s,z.px=e[0]+t[0]*s,z.py=e[1]+t[1]*s,z.pz=e[2]+t[2]*s,z.nx=c,z.ny=d,z.nz=f,z)}var Je=Object.freeze({halfWidth:5.4,length:60,height:4.6}),xt=[[-3.2,8,"pillar"],[3,13,"pillar"],[1,20,"crate"],[-2.4,22,"table"],[-4,27,"pillar"],[3.4,30,"crate"],[.4,36,"table"],[-1.8,40,"crate"],[3,45,"pillar"],[-3.4,48,"crate"]],Mt=[[-5.4,0,3.9,-1.55,4.6,4.34,1],[1.55,0,3.9,5.4,4.6,4.34,1],[-1.55,2.75,3.9,1.55,4.6,4.34,1],[3.85,0,8.9,5.25,.95,11.3,8],[-5.25,0,16,-4.28,1.15,18.2,8],[-5.25,0,31.6,-4.3,.95,33.7,8]],wt=(e,t)=>1.1+e*t%5*.08,Ga=([e,t,o,a,s,i])=>[(e+a)/2,(t+s)/2,(o+i)/2,(a-e)/2,(s-t)/2,(i-o)/2],De=[...Mt.map(Ga),...xt.map(([e,t,o])=>{if(o==="pillar")return[e,2.3,t,.45,2.3,.45];if(o==="crate"){let a=wt(e,t)+.75;return[e,a/2,t,.65,a/2,.65]}return[e,.625,t,1,.625,.15]})];function vo(e,t,o,a,s,i,c,d,f){let l=Math.abs(e-a)-c,p=Math.abs(t-s)-d,h=Math.abs(o-i)-f;return Math.hypot(Math.max(l,0),Math.max(p,0),Math.max(h,0))+Math.min(Math.max(l,p,h),0)}function Da(e,t){if(e>=t)return 0;let o=Math.max(0,Math.min(1,(e-t*(1-M.LIGHT_RANGE_SOFT))/(t*M.LIGHT_RANGE_SOFT))),a=e/t;return(1-o*o*(3-2*o))/(1+2.2*a*a)}function Ca(e,t,o,a,s){let i=1e9;for(let c of s)i=Math.min(i,vo(e,t,o,...c));return a&&(i=Math.min(i,vo(e,t,o,...a))),i}function Fa(e,t,o,a,s,i,c,d=null,f=De){let l=1,p=M.SHADOW_BIAS,h=Math.min(c,M.SHADOW_MAXDIST);for(let _=0;_<M.SHADOW_STEPS&&p<h;_++){let x=Ca(e+a*p,t+s*p,o+i*p,d,f);if(x<M.SHADOW_EPS)return 0;l=Math.min(l,M.SHADOW_K*x/p),p+=Math.min(Math.max(x,.06),1.2)}return Math.max(0,Math.min(1,l))}function To(e,t,o,a=null,s=null,i=M.LIGHTS,c=De){let d=0;s&&(s[0]=0,s[1]=1,s[2]=0,s[3]=0);for(let f of i){let l=f[0]-e,p=f[1]-t,h=f[2]-o,_=Math.hypot(l,p,h),x=Da(_,f[3]);if(x<=d)continue;let m=1/Math.max(_,1e-4),v=Fa(e,t,o,l*m,p*m,h*m,_,a,c)*x;v>d&&(d=v,s&&(s[0]=l*m,s[1]=p*m,s[2]=h*m,s[3]=d))}return d}function xo(){return{chambers:[!0,!0,!0,!0,!0,!0],loaded:6,fireTimer:0,reloading:!1,rlPhase:"idle",rlPhaseT:0,rlIndex:0,sweepT:0,cylOpen:0,cylSpin:0,lastSeatPerfect:!1}}function Mo(e){for(let t=0;t<6;t++)if(!e.chambers[t])return t;return-1}function wo(e,t){if(!e.reloading){if(e.loaded>=6){t.flashMsg("LLENO",.3,"#888");return}e.reloading=!0,e.rlPhase="open",e.rlPhaseT=0,e.rlIndex=Mo(e),e.sweepT=0,t.showReloadBar(u.RL_SWEET_CENTER,u.RL_SWEET_WIDTH)}}function Ao(e,t){e.reloading=!1,e.rlPhase="close",e.rlPhaseT=0,t.hideReloadBar()}function So(e,t){if(!e.reloading||e.rlPhase!=="sweep")return!1;let o=e.sweepT,a=Math.abs(o-u.RL_SWEET_CENTER);return a<=u.RL_SWEET_WIDTH?(yo(e,!0),!0):a<=u.RL_TOLERANCE?(yo(e,!1),!0):(e.rlPhase="jam",e.rlPhaseT=0,t.flashMsg("SE TRAB\xD3",.3,"#d4111a"),!0)}function yo(e,t){e.lastSeatPerfect=t,e.rlPhase="seat",e.rlPhaseT=0,e.cylSpin+=Math.PI/3}function Ha(e,t){e.chambers[e.rlIndex]=!0,e.loaded++,t.syncCylHUD();let o=Mo(e);o<0||e.loaded>=6?(e.reloading=!1,e.rlPhase="close",e.rlPhaseT=0,t.hideReloadBar(),t.flashMsg("CARGADO",.35,"#ddd")):(e.rlIndex=o,e.sweepT=0,e.rlPhase="sweep",e.rlPhaseT=0)}function go(e,t,o){if(e.cylSpin*=Math.pow(1e-4,t),e.rlPhase==="close"){e.rlPhaseT+=t,e.cylOpen=Math.max(0,1-e.rlPhaseT/u.RL_CLOSE_TIME),e.rlPhaseT>=u.RL_CLOSE_TIME&&(e.cylOpen=0,e.rlPhase="idle");return}if(!e.reloading){e.cylOpen=Math.max(0,e.cylOpen-t*5);return}if(e.rlPhase==="open")e.rlPhaseT+=t,e.cylOpen=Math.min(1,e.rlPhaseT/u.RL_OPEN_TIME),e.rlPhaseT>=u.RL_OPEN_TIME&&(e.cylOpen=1,e.rlPhase="sweep",e.sweepT=0,e.rlPhaseT=0);else if(e.rlPhase==="sweep")e.cylOpen=1,e.sweepT+=t/u.RL_SWEEP_TIME,e.sweepT>=1&&(e.sweepT=0,e.rlPhase="jam",e.rlPhaseT=0,o.flashMsg("...",.2,"#777"));else if(e.rlPhase==="seat"){e.rlPhaseT+=t;let a=e.lastSeatPerfect?u.RL_PERFECT_CHAIN:u.RL_SEAT_DELAY;e.rlPhaseT>=a&&Ha(e,o)}else e.rlPhase==="jam"&&(e.rlPhaseT+=t,e.rlPhaseT>=u.RL_JAM_PENALTY&&(e.sweepT=0,e.rlPhase="sweep",e.rlPhaseT=0))}var Po=`
 struct Scene{
-  viewProj: mat4x4<f32>,
-  lightVP:  mat4x4<f32>,
-  lightDir: vec4<f32>,
-  camPos:   vec4<f32>,
-  params:   vec4<f32>,   // x=time
-  traje:    vec4<f32>,   // x,z = El Traje world pos (feet y=0); z-comp .z=top height; .w=alive
+  viewProj:mat4x4<f32>, lightVP:mat4x4<f32>, lightDir:vec4<f32>,
+  camPos:vec4<f32>, params:vec4<f32>, traje:vec4<f32>
 };
-@group(0) @binding(0) var<uniform> S: Scene;
-@group(0) @binding(1) var shadowMap: texture_depth_2d;
-@group(0) @binding(2) var shadowSmp: sampler_comparison;
-
+@group(0) @binding(0) var<uniform> S:Scene;
+@group(0) @binding(1) var shadowMap:texture_depth_2d;
+@group(0) @binding(2) var shadowSmp:sampler_comparison;
 struct VsOut{
-  @builtin(position) pos: vec4<f32>,
-  @location(0) wpos: vec3<f32>,
-  @location(1) nrm:  vec3<f32>,
-  @location(2) mat:  f32,
-  @location(3) lpos: vec4<f32>,
+  @builtin(position) pos:vec4<f32>, @location(0) wpos:vec3<f32>,
+  @location(1) nrm:vec3<f32>, @location(2) mat:f32
 };
-
-@vertex
-fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) m: f32)->VsOut{
-  var o: VsOut;
-  o.pos = S.viewProj * vec4<f32>(p,1.0);
-  o.wpos = p; o.nrm = n; o.mat = m;
-  o.lpos = S.lightVP * vec4<f32>(p,1.0);
-  return o;
+@vertex fn vs(@location(0) p:vec3<f32>, @location(1) n:vec3<f32>, @location(2) m:f32)->VsOut{
+  var o:VsOut; o.pos=S.viewProj*vec4<f32>(p,1.0);o.wpos=p;o.nrm=n;o.mat=m;return o;
 }
-
-// hash noise for procedural grime / grain (keeps surfaces from looking flat/CG)
-fn hash(p: vec2<f32>)->f32{
-  return fract(sin(dot(p,vec2<f32>(127.1,311.7)))*43758.5453);
+fn hash(p:vec2<f32>)->f32{return fract(sin(dot(p,vec2<f32>(127.1,311.7)))*43758.5453);}
+fn noise(p:vec2<f32>)->f32{
+  let k=floor(p);let f=fract(p);let u=f*f*(3.0-2.0*f);
+  return mix(mix(hash(k),hash(k+vec2<f32>(1.0,0.0)),u.x),
+    mix(hash(k+vec2<f32>(0.0,1.0)),hash(k+vec2<f32>(1.0,1.0)),u.x),u.y);
 }
-fn vnoise(p: vec2<f32>)->f32{
-  let i=floor(p); let f=fract(p);
-  let a=hash(i); let b=hash(i+vec2<f32>(1.,0.));
-  let c=hash(i+vec2<f32>(0.,1.)); let d=hash(i+vec2<f32>(1.,1.));
-  let u=f*f*(3.0-2.0*f);
-  return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
+fn sdBox(p:vec3<f32>,c:vec3<f32>,h:vec3<f32>)->f32{
+  let q=abs(p-c)-h;return length(max(q,vec3<f32>(0.0)))+min(max(q.x,max(q.y,q.z)),0.0);
 }
-
-fn shadow(lp: vec4<f32>, ndl: f32)->f32{
-  var p = lp.xyz/lp.w;
-  let uv = vec2<f32>(p.x*0.5+0.5, 0.5-p.y*0.5);
-  if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.||p.z>1.0){return 1.0;}
-  let bias = clamp(0.0016*tan(acos(clamp(ndl,0.0,1.0))),0.0005,0.004);
-  var s=0.0; let tx=1.0/2048.0;
-  for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
-    let o=vec2<f32>(f32(x),f32(y))*tx;
-    s += textureSampleCompareLevel(shadowMap,shadowSmp,uv+o,p.z-bias);
-  }}
-  return s/9.0;
-}
-
-// =========================================================================
-// SDF OF THE ALLEY \u2014 planes + a small set of boxes for the cover geometry,
-// plus El Traje as a DYNAMIC box fed via the uniform. Kept cheap: a handful of
-// boxes, a bounded march. This mirrors the dominant shadow-casting masses of the
-// real level (the cover spots + the figure), which is all the chiaroscuro needs.
-// =========================================================================
-fn sdBox(p: vec3<f32>, c: vec3<f32>, h: vec3<f32>)->f32{
-  let q = abs(p-c) - h;
-  return length(max(q, vec3<f32>(0.0))) + min(max(q.x,max(q.y,q.z)),0.0);
-}
-// scene distance. We DELIBERATELY do NOT include the floor/ceiling/walls here for
-// the shadow march: a raking key skimming the floor would otherwise self-occlude
-// the whole floor. Occluders are the UPRIGHT masses (cover + figure) that throw
-// the long readable shadows. Returns the nearest occluder distance.
-fn mapScene(p: vec3<f32>)->f32{
-  var d = 1e9;
-  // --- cover spots (bounding box per spot; matches src/main.js coverSpots) ---
-  // pillars (tall), crates (stacked), tables (upright slab). Half-extents are the
-  // outer bounds of each cluster so the cast shadow reads as one solid mass.
-  d = min(d, sdBox(p, vec3<f32>(-3.2, 3.25,  8.0), vec3<f32>(0.70, 3.50, 0.70))); // pillar
-  d = min(d, sdBox(p, vec3<f32>( 3.0, 3.25, 13.0), vec3<f32>(0.70, 3.50, 0.70))); // pillar
-  d = min(d, sdBox(p, vec3<f32>( 1.0, 0.95, 20.0), vec3<f32>(0.65, 1.00, 0.65))); // crate
-  d = min(d, sdBox(p, vec3<f32>(-2.4, 0.70, 22.0), vec3<f32>(1.00, 0.70, 0.30))); // table
-  d = min(d, sdBox(p, vec3<f32>(-4.0, 3.25, 27.0), vec3<f32>(0.70, 3.50, 0.70))); // pillar
-  d = min(d, sdBox(p, vec3<f32>( 3.4, 0.95, 30.0), vec3<f32>(0.65, 1.00, 0.65))); // crate
-  d = min(d, sdBox(p, vec3<f32>( 0.4, 0.70, 36.0), vec3<f32>(1.00, 0.70, 0.30))); // table
-  d = min(d, sdBox(p, vec3<f32>(-1.8, 0.95, 40.0), vec3<f32>(0.65, 1.00, 0.65))); // crate
-  d = min(d, sdBox(p, vec3<f32>( 3.0, 3.25, 45.0), vec3<f32>(0.70, 3.50, 0.70))); // pillar
-  d = min(d, sdBox(p, vec3<f32>(-3.4, 0.95, 48.0), vec3<f32>(0.65, 1.00, 0.65))); // crate
-  // --- El Traje as a DYNAMIC occluder: a tall thin box at his current pos. His
-  //     long cast shadow across the white floor IS the Sin-City menace + tell. ---
-  if(S.traje.w > 0.5){
-    let th = S.traje.z * 0.5;                              // half-height (.z holds top)
-    d = min(d, sdBox(p, vec3<f32>(S.traje.x, th, S.traje.y),
-                        vec3<f32>(0.34, max(th,0.1), 0.34)));
+fn mapScene(p:vec3<f32>,includeActor:bool)->f32{
+  var d=1e9;
+${De.map(e=>`  d=min(d,sdBox(p,vec3<f32>(${e.slice(0,3).map(t=>t.toFixed(5)).join(",")}),vec3<f32>(${e.slice(3).map(t=>t.toFixed(5)).join(",")})));`).join(`
+`)}
+  if(includeActor && S.traje.w>.5){
+    let h=S.traje.z*.5;d=min(d,sdBox(p,vec3<f32>(S.traje.x,h,S.traje.y),vec3<f32>(.34,h,.34)));
   }
   return d;
 }
-
-// soft hard-shadow ray-march (Inigo Quilez style) toward a light POSITION.
-// Returns 1.0 = fully lit, 0.0 = fully shadowed. We march from the surface toward
-// the light and STOP AT THE LIGHT (maxT = distance to the source): an occluder only
-// shadows the point if it sits BETWEEN the point and the light, so every shadow
-// radiates AWAY from that source. SHADOW_K is high => a tight ~1px penumbra (crisp
-// comic edge). Bounded steps => cheap. Used per-light in the multi-light rig below.
-fn keyShadow(ro: vec3<f32>, rd: vec3<f32>, maxT: f32)->f32{
-  var res = 1.0;
-  var t = ${E.SHADOW_BIAS.toFixed(3)};
-  let lim = min(maxT, ${E.SHADOW_MAXDIST.toFixed(1)});
-  for(var i=0; i<${E.SHADOW_STEPS|0}; i=i+1){
-    if(t > lim){ break; }                      // reached the light un-occluded => lit
-    let h = mapScene(ro + rd*t);
-    if(h < ${E.SHADOW_EPS.toFixed(3)}){ return 0.0; }
-    res = min(res, ${E.SHADOW_K.toFixed(2)} * h / t);
-    t = t + clamp(h, 0.06, 1.2);
+fn keyShadow(ro:vec3<f32>,rd:vec3<f32>,maxT:f32,includeActor:bool)->f32{
+  var vis=1.0;var t=${M.SHADOW_BIAS.toFixed(3)};let lim=min(maxT,${M.SHADOW_MAXDIST.toFixed(2)});
+  for(var i=0;i<${M.SHADOW_STEPS};i=i+1){
+    if(t>=lim){break;}
+    let h=mapScene(ro+rd*t,includeActor);
+    if(h<${M.SHADOW_EPS.toFixed(3)}){return 0.0;}
+    vis=min(vis,${M.SHADOW_K.toFixed(2)}*h/t);t=t+clamp(h,.06,1.2);
   }
-  return clamp(res, 0.0, 1.0);
+  return clamp(vis,0.0,1.0);
 }
-
-// =========================================================================
-// THE MULTI-LIGHT RIG (authored lighting-as-level-design). Several placed point
-// lights of SHORTER RANGE spaced down the corridor. A surface is LIT (white) if
-// ANY in-range light reaches it unoccluded; it goes to a BLACK pool only where it
-// is occluded from (or out of range of) ALL lights. Each light marches the SAME
-// hard-shadow SDF => every pool is a crisp authored shape, not soft mush.
-// const array baked from ART.LIGHTS \u2014 must stay in lock-step with CPU litLevel().
-const LCOUNT : i32 = ${E.LIGHTS.length};
-const LIGHTS = array<vec4<f32>, ${E.LIGHTS.length}>(
-${E.LIGHTS.map(e=>`  vec4<f32>(${e[0].toFixed(3)}, ${e[1].toFixed(3)}, ${e[2].toFixed(3)}, ${e[3].toFixed(3)})`).join(`,
-`)}
-);
-
-// litRig: given a world point + normal, returns a struct-free packed result via
-// out-params emulation. WGSL has no out-params, so we return the best (brightest)
-// contribution: x = max key diffuse term (ndl*shadow*rangeFalloff) across lights,
-// y = max UNoccluded, in-range reach (for the "is this pixel in an authored pool"
-// test) i.e. 1 if ANY light reaches it, 0 if every light is blocked/out-of-range.
-fn litRig(wp: vec3<f32>, N: vec3<f32>)->vec2<f32>{
-  var bestTerm = 0.0;    // brightest lit contribution (for highlights)
-  var anyReach = 0.0;    // 1 if ANY light reaches unoccluded & in range
-  for(var i=0; i<LCOUNT; i=i+1){
-    let Lp = LIGHTS[i].xyz;
-    let rng = LIGHTS[i].w;
-    let toL = Lp - wp;
-    let dist = length(toL);
-    if(dist > rng){ continue; }                 // out of range => never march (cheap)
-    let Ld = toL / max(dist, 1e-4);
-    let ndl = max(dot(N, Ld), 0.0);
-    // soft range falloff near the edge of the pool (NOT the shadow edge \u2014 that stays hard)
-    let fall = 1.0 - smoothstep(rng*(1.0-${E.LIGHT_RANGE_SOFT.toFixed(3)}), rng, dist);
-    let vis = keyShadow(wp, Ld, dist);          // HARD shadow march toward THIS light
-    let reach = vis * fall;                      // in-range AND unoccluded
-    anyReach = max(anyReach, reach);
-    bestTerm = max(bestTerm, ndl * reach);
+const LIGHTS=array<vec4<f32>,${M.LIGHTS.length}>(${M.LIGHTS.map(e=>`vec4<f32>(${e.map(t=>t.toFixed(4)).join(",")})`).join(",")});
+fn rig(wp:vec3<f32>,N:vec3<f32>,V:vec3<f32>,incActor:bool)->vec3<f32>{
+  var diffuse=0.0;var reach=0.0;var spec=0.0;
+  for(var i=0;i<${M.LIGHTS.length};i=i+1){
+    let l=LIGHTS[i];let delta=l.xyz-wp;let dist=length(delta);
+    if(dist>=l.w){continue;}
+    let u=dist/l.w;let L=delta/max(dist,1e-4);
+    let fall=(1.0-smoothstep(l.w*(1.0-${M.LIGHT_RANGE_SOFT.toFixed(3)}),l.w,dist))/(1.0+2.2*u*u);
+    let nd=max(dot(N,L),0.0);
+    // Offset along the visible surface normal; do not self-shadow a face.
+    let vis=keyShadow(wp+N*.075,L,dist,incActor)*fall;
+    reach=max(reach,vis);diffuse=max(diffuse,nd*vis);
+    let sum=L+V;
+    let H=sum/max(length(sum),.001);
+    spec=max(spec,pow(max(dot(N,H),0.0),24.0)*vis*nd);
   }
-  return vec2<f32>(bestTerm, anyReach);
+  return vec3<f32>(diffuse,reach,spec);
 }
-
-@fragment
-fn fs(i: VsOut)->@location(0) vec4<f32>{
-  let N = normalize(i.nrm);
-  let L = normalize(-S.lightDir.xyz);
-  let ndl = max(dot(N,L),0.0);
-  let sh = shadow(i.lpos, ndl);
-
-  // --- base albedo per material (white-paper register; figure near-black) ---
-  var alb = 0.5;
-  let m = i.mat;
-  if(m<0.5){ // ground
-    let g = vnoise(i.wpos.xz*0.35);
-    alb = 0.86 - g*0.06;
-  } else if(m<1.5){ // walls
-    let streak = vnoise(vec2<f32>(i.wpos.x*0.8+i.wpos.z*0.8, i.wpos.y*0.25));
-    alb = 0.96 - streak*0.08;
-  } else if(m<2.5){ // crates/tables
-    let pl = step(0.5, fract(i.wpos.y*2.0 + i.wpos.x*0.2))*0.06;
-    alb = 0.74 + pl;
-  } else if(m<3.5){ // pillars
-    let flute = abs(sin((i.wpos.x+i.wpos.z)*4.0))*0.12;
-    alb = 0.90 - flute;
-  } else if(m<4.5){ // El Traje body
-    alb = 0.045;
-  } else if(m<5.5){ // El Traje hat
-    alb = 0.02;
-  } else if(m<6.5){ // matId 6 \u2014 the KEY LIGHT FIXTURE (blown-white emitter)
-    alb = 1.0;
-  } else { // matId 7 \u2014 EL TRAJE WHITE MUZZLE-FLASH STAR (privileged white action-mark)
-    alb = 1.0;
-  }
-
-  // the emitter reads as the SOURCE: force it to pure blown paper-white, bypassing
-  // all shading/shadowing so the eye locks onto WHERE the light comes from.
-  let isEmitter = select(0.0, 1.0, m>5.5 && m<6.5);
-  // the figure covers the black coat/hat (4/5) AND its white action-marks (7): all
-  // ride the privileged figMask so post renders them as one bold ink mass + white marks.
-  let isFlash = select(0.0, 1.0, m>6.5);
-  let isFigure = select(0.0, 1.0, (m>3.5 && m<5.5) || isFlash>0.5);
-
-  // =====================================================================
-  // THE MULTI-LIGHT RIG (SDF ray-march per light). Several hard point lights down
-  // the corridor. keyTerm = brightest lit contribution; keyLit = 1 if ANY in-range
-  // light reaches this surface unoccluded (=> lit WHITE), 0 if occluded from ALL
-  // (=> authored black pool). The near-spawn light keeps the near floor WHITE; the
-  // far HERO doorway still throws the long raking hero shadows (El Traje's cast
-  // shadow). Only env surfaces march (figure + emitter bypass).
-  // =====================================================================
-  var rig = vec2<f32>(0.0, 1.0);               // x=bestTerm, y=anyReach (default lit)
-  if(isFigure < 0.5 && isEmitter < 0.5){
-    rig = litRig(i.wpos, N);
-  }
-  let ndk = rig.x;                              // brightest diffuse term across lights
-  let keyLit = rig.y;                           // 1 = reached by SOME light, 0 = pooled
-
-  let amb = ${E.AMBIENT.toFixed(3)};
-  let hardShadow = smoothstep(0.30,0.60, sh);
-
-  let viewDir = normalize(S.camPos.xyz - i.wpos);
-  let rim = pow(1.0-max(dot(N,viewDir),0.0), ${E.RIM_POWER.toFixed(3)});
-
-  var c: f32;
-  var allowBlack = 0.0;   // >0 => this ENV pixel may dip below ENV_FLOOR (authored pool)
-  if(isFigure > 0.5){
-    // FIGURE: privileged solid-black ink + white rim. SHADOW=STEALTH: El Traje's
-    // body rim DIMS when he's in shadow (params.w=exposure) so he's harder to
-    // pre-spot \u2014 but floored at STEALTH_ENEMY_RIM_MIN so it NEVER vanishes (the
-    // outline shell carries the ironclad silhouette regardless; this is the softer
-    // body-edge tell on top). rimMult in [floor .. 1].
-    let exp = clamp(S.params.w, 0.0, 1.0);
-    let rimMult = ${E.STEALTH_ENEMY_RIM_MIN.toFixed(3)} + (1.0-${E.STEALTH_ENEMY_RIM_MIN.toFixed(3)})*exp;
-    var lit = amb + ndl*hardShadow*1.25;
-    let rimWhite = rim*${E.RIM_STRENGTH.toFixed(3)}*1.29*rimMult;
-    c = alb*lit + rimWhite;
-
-    // === WHITE NEGATIVE-SPACE INTERIOR MARKS (turn the blob into a FIGURE) ========
-    // The muzzle-flash star (mat 7) is a pure white action-mark \u2014 force it white and
-    // skip the figure marks below.
-    if(isFlash > 0.5){
-      c = 1.0;
-    } else {
-      // Figure-LOCAL coords: the mesh is only translated in x/z (S.traje.xy is his
-      // leaned world pos), never rotated, so local = world - trajePos. y is world y.
-      let lx = i.wpos.x - S.traje.x;
-      let lz = i.wpos.z - S.traje.y;      // (S.traje.y holds his world z)
-      let ly = i.wpos.y;
-      let faceFront = step(N.z, -0.3);     // only mark faces that look toward -z (the camera/alley)
-      var white = 0.0;
-      // (1) KEY-SIDE RIM LIGHT: a thin white band down the +x (key-lit) edge of the
-      //     coat & hat \u2014 the single most Sin-City move (black mass, white rim edge).
-      let keySide = smoothstep(0.78, 1.0, N.x);          // faces pointing +x (the key side)
-      white = max(white, keySide * step(0.3, ly));
-      // (2) VERTICAL LAPEL / COAT LINE: a white seam splitting the torso down the
-      //     front center \u2014 reads a man in a coat, not a slab. Thin, on front faces.
-      let lapel = (1.0-smoothstep(0.012, 0.045, abs(lx))) * step(0.7, ly) * step(ly, 1.9) * faceFront;
-      white = max(white, lapel);
-      // (3) UNDER-BRIM LINE: a white horizontal break separating hat from face.
-      let underBrim = (1.0-smoothstep(0.015, 0.05, abs(ly-2.46))) * step(abs(lx),0.22) * faceFront;
-      white = max(white, underBrim);
-      // (4) TWO TINY EYE-GLINTS under the brim: two white marks in the black face.
-      let eyeY = abs(ly - 2.36);
-      let eyeL = (1.0-smoothstep(0.0,0.028, length(vec2<f32>(lx+0.055, eyeY))));
-      let eyeR = (1.0-smoothstep(0.0,0.028, length(vec2<f32>(lx-0.055, eyeY))));
-      white = max(white, (eyeL+eyeR) * faceFront);
-      // composite the marks: push those pixels to bright paper-white (above INK_T so
-      // post renders them white inside the privileged figure mass).
-      c = mix(c, 0.95, clamp(white,0.0,1.0));
+@fragment fn fs(i:VsOut)->@location(0) vec4<f32>{
+  let p=i.wpos;let N=normalize(i.nrm);let V=normalize(S.camPos.xyz-p);let m=i.mat;
+  if((m>5.5 && m<6.5)||(m>6.5 && m<7.5)){return vec4<f32>(.97,.97,.97,1.0);}
+  let figure=m>3.5 && m<5.5;
+  let light=rig(p,N,V,!figure);
+  let wallUV=vec2<f32>(select(p.x,p.z,abs(N.x)>.5),p.y);
+  var albedo=.58;var gloss=.07;
+  if(m<.5){
+    // Dark stone tile; material marks are world-space and stable in motion.
+    let tile=fract(p.xz*.86);
+    let seam=smoothstep(.018,.038,min(min(tile.x,1.0-tile.x),min(tile.y,1.0-tile.y)));
+    albedo=(.38+.16*noise(p.xz*2.0))*mix(.55,1.0,seam);gloss=.52;
+  } else if(m<1.5){
+    let wear=noise(wallUV*2.6);
+    let peel=smoothstep(.57,.80,noise(wallUV*.85)*.75+wear*.25);
+    albedo=mix(.56+wear*.17,.38,peel);
+    albedo=albedo*(.92+.08*noise(wallUV*7.0));gloss=.04;
+  } else if(m<2.5){
+    let plank=fract(p.y*4.0);albedo=(.28+.14*noise(wallUV*vec2<f32>(1.0,8.0)))*mix(.61,1.0,smoothstep(.02,.055,plank));
+    gloss=.07;
+  } else if(m<3.5){
+    albedo=.42+.08*noise(wallUV*2.0);gloss=.08;
+  } else if(figure){
+    // Broad cloth masses, a quieter face/neck and lapels, no glowing eyes.
+    let lx=p.x-S.traje.x;let y=p.y;
+    albedo=select(.15,.085,m>4.5);
+    if(m<4.5 && y>2.10 && y<2.47){albedo=.44;}
+    if(m<4.5 && N.z<-.35 && y>1.3 && y<2.12){
+      let lapel=abs(abs(lx)-(.06+.13*(y-1.3)));
+      albedo=mix(albedo,.43,1.0-smoothstep(.015,.05,lapel));
     }
-    // =============================================================================
-
-    c = clamp(c,0.0,1.0);
-    c = smoothstep(${E.BLACK_POINT.toFixed(3)}, ${E.WHITE_POINT.toFixed(3)}, c);
-    c = smoothstep(0.18, 0.82, c);
+    gloss=.06;
+  } else if(m<8.5){
+    albedo=.22+.14*noise(wallUV*vec2<f32>(2.0,10.0));gloss=.12;
   } else {
-    // ENVIRONMENT: white-paper register, MODULATED BY THE MULTI-LIGHT RIG.
-    let envFloor = ${E.ENV_FLOOR.toFixed(3)};
-    // keyTerm already folds shadow + range falloff (litRig returns the brightest
-    // lit contribution across all lights).
-    let keyTerm = ndk;                          // 0 (shadowed/away/out-of-range) .. 1
-    // base light band [envFloor..1], brightened by the shadow-map term as before
-    let shade = envFloor + (1.0 - envFloor)*(0.5 + 0.5*ndl*hardShadow);
-    c = clamp(alb, envFloor, 1.0) * shade;
-    c = c + rim*0.10;
-    c = clamp(c, envFloor, 1.0);
-
-    // BLOWN HIGHLIGHTS: where a light hits a surface near head-on, clip to pure
-    // paper white (no line) \u2014 the white counterpart to the black pools.
-    let blown = smoothstep(${E.BLOWN_NDL.toFixed(3)}, 1.0, keyTerm);
-    c = mix(c, ${E.PAPER_GUARD.toFixed(3)}, blown);
-
-    // AUTHORED BLACK POOLS: keep the lit env on CLEAN PAPER WHITE (no muddy gray).
-    // A surface that NO in-range light can reach (keyLit -> 0) is flagged as an
-    // authored black pool via the alpha mask; the post pass commits the dilated mask
-    // to SOLID BLACK as a connected mass. BIMODAL: white paper vs black pool. Because
-    // ANY light keeps a surface lit, the navigable floor stays WHITE and pools form
-    // ONLY where geometry occludes EVERY nearby light (behind cover, deep corners).
-    let inShadow = smoothstep(0.30, 0.65, 1.0 - keyLit);   // 1 where ALL lights blocked (crisp edge)
-    // Pool strongly on up-facing surfaces (the floor) and let the WALLS stay
-    // paper-white with contour => frame stays BIMODAL (bright paper + bold floor
-    // shadows) instead of crushing whole walls to muddy black. upFace ~ 1 on floor.
-    let upFace = smoothstep(0.55, 0.95, N.y);
-    let poolAmt = inShadow * upFace;
-    // gently bias luminance toward the floor so the masked area already reads dark
-    // (so the sobel seams inside the pool don't fight it), but let the MASK commit it.
-    c = mix(c, ${E.POOL_FLOOR.toFixed(3)}, poolAmt * ${E.SHADOW_DARK.toFixed(3)});
-    // export the authored-black-pool strength (for post dilation -> solid masses).
-    allowBlack = poolAmt;
+    albedo=.23+.08*noise(wallUV*5.0);gloss=.49;
   }
-
-  // THE VISIBLE SOURCE: the key fixture blows out to pure paper-white so the eye
-  // reads it as the emitter the shadows obey. Overrides all shading above.
-  if(isEmitter > 0.5){ c = 1.0; }
-
-  c = clamp(c, ${E.INK_GUARD.toFixed(3)}, ${E.PAPER_GUARD.toFixed(3)});
-  // ALPHA channel is the privileged-black mask: positive => figure (post inks it
-  // solid). We ENCODE the authored-shadow-pool strength as a SMALL NEGATIVE-free
-  // sub-range: figure=1.0; env pool strength lives in (0 .. 0.49] so post can tell
-  // "this env pixel is an authored black pool" (dilate it) from a plain figure.
-  var maskOut = isFigure;                       // 1.0 for the figure
-  if(isFigure < 0.5){
-    maskOut = allowBlack * 0.49;                // env pools: [0 .. 0.49]
+  let flash=S.camPos.w*max(0.0,1.0-distance(p,S.camPos.xyz)/6.0)*.48
+            +S.params.z*max(0.0,1.0-distance(p,vec3<f32>(S.traje.x,1.7,S.traje.y))/5.5)*.35;
+  let rim=pow(1.0-max(dot(N,V),0.0),${M.RIM_POWER.toFixed(2)});
+  // Real attenuation on every face; a small floor retains navigational geometry.
+  var c=.018+albedo*(${M.AMBIENT.toFixed(3)}+1.75*light.x+.22*light.y+flash)
+          +gloss*light.z;
+  if(figure){
+    c=c+rim*light.y*${M.RIM_STRENGTH.toFixed(3)};
   }
-  return vec4<f32>(c,c,c, maskOut);
+  c=clamp(c,.018,.965);
+  return vec4<f32>(vec3<f32>(c),0.0);
 }
-`;var uo=`
+`;var Ro=`
 struct S{ lightVP: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> U: S;
 @vertex
 fn vs(@location(0) p: vec3<f32>)->@builtin(position) vec4<f32>{
   return U.lightVP * vec4<f32>(p,1.0);
 }
-`;var mo=`
-struct Scene{
-  viewProj: mat4x4<f32>, lightVP: mat4x4<f32>,
-  lightDir: vec4<f32>, camPos: vec4<f32>, params: vec4<f32>,  // params.z=push, params.w=exposure
-};
-@group(0) @binding(0) var<uniform> S: Scene;
-@vertex
-fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) m:f32)->@builtin(position) vec4<f32>{
-  let pp = p + n*S.params.z;
-  return S.viewProj * vec4<f32>(pp,1.0);
-}
-@fragment
-fn fs()->@location(0) vec4<f32>{
-  // SHADOW=STEALTH: El Traje's silhouette outline DIMS when he's in shadow (harder
-  // to pre-spot) \u2014 but the brightness is floored WELL ABOVE the ink threshold
-  // (INK_THRESHOLD=${E.INK_THRESHOLD.toFixed(2)}), so it ALWAYS survives the post
-  // pass as paper-white. The enemy is NEVER lost: this is the ironclad rule, so the
-  // floor (${.8.toFixed(2)}) is non-negotiable and > threshold by a clear margin.
-  let exp = clamp(S.params.w, 0.0, 1.0);
-  let b = mix(0.80, 0.99, exp);            // in shadow 0.80, in light 0.99 (both > 0.50)
-  return vec4<f32>(b,b,b,1.0);
-}
-`;var vo=`
+`;var bo=`
 struct Scene{
   viewProj: mat4x4<f32>, lightVP: mat4x4<f32>,
   lightDir: vec4<f32>, camPos: vec4<f32>, params: vec4<f32>,
@@ -516,7 +287,7 @@ fn fs(i:VsOut)->@location(0) vec4<f32>{
   let col = vec3<f32>(0.62*dark, 0.03, 0.02);
   return vec4<f32>(col, m);
 }
-`;var Eo=`
+`;var Oo=`
 struct Scene{ viewProj: mat4x4<f32>, lightVP: mat4x4<f32>,
   lightDir: vec4<f32>, camPos: vec4<f32>, params: vec4<f32> };
 @group(0) @binding(0) var<uniform> S: Scene;
@@ -544,269 +315,81 @@ fn fs(i:VsOut)->@location(0) vec4<f32>{
   let v = 0.9*m;
   return vec4<f32>(v,v,v,m);
 }
-`;var wo=`
+`;var Lo=`
 struct Gun{
-  mvp: mat4x4<f32>,
-  model: mat4x4<f32>,
-  lightDir: vec4<f32>,
-  params: vec4<f32>,   // x=time, y=outline(1=white shell / 0=body), z=outlinePush
+  mvp:mat4x4<f32>,model:mat4x4<f32>,lightDir:vec4<f32>,params:vec4<f32>
 };
-@group(0) @binding(0) var<uniform> G: Gun;
-struct VsOut{ @builtin(position) pos: vec4<f32>, @location(0) nrm: vec3<f32>, @location(1) mat:f32, @location(2) wp:vec3<f32> };
-@vertex
-fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) m:f32)->VsOut{
-  var o:VsOut;
-  // OUTLINE pass: push each vertex OUT along its normal (inverted-hull), so the
-  // back-face shell pokes out past the body as a clean white border on every side.
-  let pp = p + n*(G.params.y*G.params.z);
-  o.pos = G.mvp*vec4<f32>(pp,1.0);
-  o.nrm = (G.model*vec4<f32>(n,0.0)).xyz;
-  o.mat = m; o.wp=p;
-  return o;
+@group(0) @binding(0) var<uniform> G:Gun;
+struct VsOut{
+ @builtin(position) pos:vec4<f32>,@location(0) nrm:vec3<f32>,
+ @location(1) mat:f32,@location(2) wp:vec3<f32>
+};
+@vertex fn vs(@location(0) p:vec3<f32>,@location(1) n:vec3<f32>,@location(2) m:f32)->VsOut{
+  var o:VsOut;o.pos=G.mvp*vec4<f32>(p,1.0);
+  o.nrm=(G.model*vec4<f32>(n,0.0)).xyz;o.mat=m;o.wp=p;return o;
 }
-@fragment
-fn fs(i:VsOut)->@location(0) vec4<f32>{
-  let N=normalize(i.nrm);
-  let L=normalize(-G.lightDir.xyz);
-  let ndl=max(dot(N,L),0.0);
-  // The revolver is the player's ANCHOR: it must ALWAYS read against BOTH white
-  // paper and black ink. We render it as a BOLD BLACK-INK body (so it crushes to
-  // solid ink under the post threshold) wrapped in a guaranteed CLEAN WHITE RIM
-  // (view-grazing outline) that is driven to near-paper-white independent of the
-  // key light \u2014 so the silhouette never merges into black cover/shadow. Chamber
-  // faces stay bright (loaded) / black (empty) as the readable load count.
-  // OUTLINE shell pass (params.y==1): the inverted hull \u2014 always pure paper white.
-  if(G.params.y > 0.5){
-    return vec4<f32>(0.99,0.99,0.99,1.0);
-  }
-  let m=i.mat;
-  // BODY pass, drawn directly on the inked swapchain over the white shell. This IS
-  // the final look (no threshold downstream). Bold black-ink body so the revolver
-  // reads as a solid Sin-City mass sitting inside its clean white outline, against
-  // BOTH white paper and black ink / cover. Chamber faces = readable load count.
-  // View dir toward the camera in the gun's view-space (camera looks down -z, so the
-  // eye is at +z). N is the model-space normal (gun model is already a view placement).
+@fragment fn fs(i:VsOut)->@location(0) vec4<f32>{
+  let N=normalize(i.nrm);let L=normalize(G.lightDir.xyz);
   let V=vec3<f32>(0.0,0.0,1.0);
-  let graze=1.0-max(dot(N,V),0.0);
-  // NARROW silhouette rim: only TRUE grazing edges (dot~0) go white, so flat top/side
-  // faces stay BOLD BLACK INK instead of washing to white. This keeps the revolver a
-  // solid Sin-City mass (the earlier bug: every perpendicular face read as silhouette).
-  let whiteRim=smoothstep(0.86,0.985,graze);
-  // WHITE RAKING HIGHLIGHT down the top of the barrel (instant metal + weight).
-  if(m>14.5 && m<15.5){ return vec4<f32>(0.99,0.99,0.99,1.0); }
-  // WHITE MUZZLE-FLASH STAR on fire (hard-edged white action mark).
-  if(m>15.5){ return vec4<f32>(0.99,0.99,0.99,1.0); }
-  if(m>11.5 && m<12.5){                       // LOADED chamber -> filled bright dot
-    return vec4<f32>(0.97,0.97,0.97,1.0);
-  }
-  if(m>12.5 && m<13.5){                        // EMPTY chamber -> open ring (ink hole)
-    // open chamber: a dark center => reads as an empty hole, so the drum doubles as
-    // the in-world reload readout (loaded dot vs empty hole).
-    return vec4<f32>(0.04,0.04,0.04,1.0);
-  }
-  // Bold black-ink body with a faint lit top-plane so big planes read as bold masses;
-  // only the narrow silhouette rim lifts to white. The DRUM (cylinder) side facets get
-  // a touch more lift so its ROUND shape reads as the hero detail.
-  // the drum facets get only a whisper of lift at their grazing edges so the ROUND
-  // shape still reads, while the mass stays bold black ink (no muddy mid-gray slab).
-  let drumLift = select(0.0, 0.10, m>10.5 && m<11.5);
-  var body = 0.05 + ndl*0.06 + drumLift*smoothstep(0.55,0.95,graze);
-  var c = mix(body, 0.96, whiteRim);
-  c = clamp(c,0.0,1.0);
-  return vec4<f32>(c,c,c,1.0);
+  let reach=clamp(G.lightDir.w,0.0,1.0);let m=i.mat;
+  if(m>15.5 && m<16.5){return vec4<f32>(.95,.95,.95,1.0);}
+  let diffuse=max(dot(N,L),0.0);
+  let halfDir=L+V;let H=halfDir/max(length(halfDir),.001);
+  let spec=pow(max(dot(N,H),0.0),18.0);
+  let flash=G.params.w*.38;
+  let rim=pow(1.0-max(dot(N,V),0.0),5.0);
+  var alb=.22;var gloss=.52;var c=.025;
+  if(m>10.5 && m<11.5){alb=.17;gloss=.58;}
+  else if(m>11.5 && m<12.5){alb=.64;gloss=.27;}
+  else if(m>12.5 && m<13.5){alb=.022;gloss=.015;}
+  else if(m>13.5 && m<14.5){alb=.12;gloss=.06;}
+  else if(m>14.5 && m<15.5){alb=.32;gloss=.8;}
+  else if(m>16.5 && m<17.5){alb=.57;gloss=.10;}
+  else if(m>17.5 && m<18.5){alb=.115;gloss=.025;}
+  else if(m>18.5){alb=.73;gloss=.07;}
+  c=c+alb*(.20+reach*(1.35*diffuse+.20)+flash)+spec*gloss*reach;
+  // Only a small lit glint, not an emissive outline around the entire asset.
+  c=c+.10*rim*reach;
+  let bands=.028+.10*smoothstep(.05,.12,c)+.22*smoothstep(.17,.27,c)
+    +.29*smoothstep(.38,.52,c)+.29*smoothstep(.68,.83,c);
+  c=clamp(mix(c,bands,.38),.025,.96);
+  return vec4<f32>(vec3<f32>(c),1.0);
 }
-`;var To=`
-struct Post{
-  params: vec4<f32>,   // x=frame, y=invW, z=invH, w=time
-};
+`;var Io=`
+struct Post{ params: vec4<f32> };
 @group(0) @binding(0) var<uniform> P: Post;
 @group(0) @binding(1) var srcTex: texture_2d<f32>;
 @group(0) @binding(2) var srcSmp: sampler;
-
-struct VsOut{ @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
-@vertex
-fn vs(@builtin(vertex_index) vi:u32)->VsOut{
-  // fullscreen triangle
-  var p = array<vec2<f32>,3>(
-    vec2<f32>(-1.0,-3.0), vec2<f32>(-1.0, 1.0), vec2<f32>( 3.0, 1.0));
-  var o:VsOut;
-  let xy = p[vi];
-  o.pos = vec4<f32>(xy,0.0,1.0);
-  o.uv = vec2<f32>(xy.x*0.5+0.5, 0.5 - xy.y*0.5);
-  return o;
+struct VsOut{ @builtin(position) pos: vec4<f32>, @location(0) uv:vec2<f32> };
+@vertex fn vs(@builtin(vertex_index) vi:u32)->VsOut{
+  var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-3.0),vec2<f32>(-1.0,1.0),vec2<f32>(3.0,1.0));
+  var o:VsOut; let xy=p[vi]; o.pos=vec4<f32>(xy,0.0,1.0);
+  o.uv=vec2<f32>(xy.x*.5+.5,.5-xy.y*.5); return o;
 }
-
-fn hash21(p:vec2<f32>)->f32{
-  return fract(sin(dot(p,vec2<f32>(127.1,311.7)))*43758.5453);
+fn lumAt(uv:vec2<f32>)->f32{return textureSample(srcTex,srcSmp,uv).r;}
+fn hash21(p:vec2<f32>)->f32{return fract(sin(dot(p,vec2<f32>(127.1,311.7)))*43758.5453);}
+@fragment fn fs(i:VsOut)->@location(0) vec4<f32>{
+  let src=textureSample(srcTex,srcSmp,i.uv).rgb;
+  let l=clamp(dot(src,vec3<f32>(.299,.587,.114)),0.0,1.0);
+  // Five broad, connected tonal registers (mostly charcoal at low light).
+  let bands=.025+.105*smoothstep(.045,.12,l)+.22*smoothstep(.17,.29,l)
+              +.30*smoothstep(.38,.54,l)+.29*smoothstep(.68,.84,l);
+  var bw=mix(l,bands,.66);
+  let t=P.params.yz;
+  let dx=abs(lumAt(i.uv+vec2<f32>(t.x,0.0))-lumAt(i.uv-vec2<f32>(t.x,0.0)));
+  let dy=abs(lumAt(i.uv+vec2<f32>(0.0,t.y))-lumAt(i.uv-vec2<f32>(0.0,t.y)));
+  let contour=smoothstep(${M.EDGE_THRESH.toFixed(3)},${(M.EDGE_THRESH+M.EDGE_SOFT).toFixed(3)},dx+dy);
+  bw=bw*(1.0-contour*${M.EDGE_STRENGTH.toFixed(3)}*smoothstep(.25,.55,l));
+  // Grain is restrained and screen-static rather than flickering every frame.
+  let grain=(hash21(floor(i.uv/t))-.5)*${M.GRAIN_AMOUNT.toFixed(3)};
+  bw=clamp(bw+grain,${M.INK_GUARD.toFixed(3)},${M.PAPER_GUARD.toFixed(3)});
+  // Blood/impact chroma is the only color channel. Its existing brightness is
+  // preserved (never turns into a luminous red UI marker).
+  let blood=smoothstep(${M.CHROMA_GATE.toFixed(3)},.16,src.r-max(src.g,src.b));
+  return vec4<f32>(mix(vec3<f32>(bw),src,blood),1.0);
 }
-
-// tunable art constants (baked from JS so one knob lives in one place)
-const INK_T    : f32 = ${E.INK_THRESHOLD.toFixed(4)};
-const INK_BAND : f32 = ${E.INK_BAND_WIDTH.toFixed(4)};
-const HALF_SCL : f32 = ${E.HALFTONE_SCALE.toFixed(2)};
-const GRAIN_A  : f32 = ${E.GRAIN_AMOUNT.toFixed(4)};
-const CHROMA_G : f32 = ${E.CHROMA_GATE.toFixed(4)};
-const BLOOD_FL : f32 = ${E.BLOOD_FLOOR.toFixed(4)};
-const INK_GUARD: f32 = ${E.INK_GUARD.toFixed(4)};
-const PAPER_G  : f32 = ${E.PAPER_GUARD.toFixed(4)};
-const EDGE_STR : f32 = ${E.EDGE_STRENGTH.toFixed(4)};
-const EDGE_TH  : f32 = ${E.EDGE_THRESH.toFixed(4)};
-const EDGE_SFT : f32 = ${E.EDGE_SOFT.toFixed(4)};
-const POOL_DIL : f32 = ${E.POOL_DILATE.toFixed(2)};
-const SHAFT_I  : f32 = ${E.SHAFT_INTENSITY.toFixed(4)};
-const SHAFT_W  : f32 = ${E.SHAFT_WIDTH.toFixed(4)};
-const POOL_FL  : f32 = ${E.POOL_FLOOR.toFixed(4)};
-
-// read just the alpha mask (privileged-black channel) at a uv.
-fn maskAt(uv:vec2<f32>)->f32{ return textureSample(srcTex, srcSmp, uv).a; }
-// env authored-black-pool strength at a uv (figure pixels excluded).
-fn poolSample(uv:vec2<f32>)->f32{
-  let a = textureSample(srcTex, srcSmp, uv).a;
-  return select(a / 0.49, 0.0, a >= 0.5);
-}
-
-fn lumAt(uv:vec2<f32>)->f32{
-  let c = textureSample(srcTex, srcSmp, uv).rgb;
-  return dot(c, vec3<f32>(0.299,0.587,0.114));
-}
-
-@fragment
-fn fs(i:VsOut)->@location(0) vec4<f32>{
-  let res = vec2<f32>(1.0/P.params.y, 1.0/P.params.z);
-  let texel = vec2<f32>(P.params.y, P.params.z);   // 1/res, i.e. one-pixel uv step
-  let srcFull = textureSample(srcTex, srcSmp, i.uv);
-  let src = srcFull.rgb;
-  // PRIVILEGED-BLACK MASK: alpha written by the world shader. 1.0 => El Traje /
-  // figure (post may ink it SOLID BLACK); 0.0 => environment (post biases to
-  // white paper, black only on sobel contour). We also sample the figure mask
-  // in a tiny neighborhood so the figure's inked silhouette is never eroded by
-  // the env-whitening at its border.
-  // The alpha mask now encodes TWO signals (see world.js):
-  //   a >= 0.5  => FIGURE (privileged solid black, post inks it as before).
-  //   0 < a < 0.5 => ENVIRONMENT AUTHORED BLACK POOL (strength = a/0.49), which
-  //                  lets this env pixel dip below the paper floor into the ink band.
-  let aC = srcFull.a;
-  // --- FIGURE mask: 1px dilation so the inked silhouette is never eroded ---
-  var figMask = select(0.0, 1.0, aC >= 0.5);
-  figMask = max(figMask, select(0.0,1.0, maskAt(i.uv+vec2<f32>( texel.x,0.0))>=0.5));
-  figMask = max(figMask, select(0.0,1.0, maskAt(i.uv+vec2<f32>(-texel.x,0.0))>=0.5));
-  figMask = max(figMask, select(0.0,1.0, maskAt(i.uv+vec2<f32>(0.0, texel.y))>=0.5));
-  figMask = max(figMask, select(0.0,1.0, maskAt(i.uv+vec2<f32>(0.0,-texel.y))>=0.5));
-
-  // --- SHADOW-POOL mask: DILATE by POOL_DIL px (a cross of taps) so the authored
-  //     black forms LARGE CONNECTED MASSES, never high-frequency speckle. We only
-  //     count env pools (a<0.5); figure pixels (a>=0.5) are excluded from pooling. ---
-  let dstep = texel * POOL_DIL;
-  var pool = poolSample(i.uv);
-  pool = max(pool, poolSample(i.uv+vec2<f32>( dstep.x, 0.0)));
-  pool = max(pool, poolSample(i.uv+vec2<f32>(-dstep.x, 0.0)));
-  pool = max(pool, poolSample(i.uv+vec2<f32>(0.0,  dstep.y)));
-  pool = max(pool, poolSample(i.uv+vec2<f32>(0.0, -dstep.y)));
-  pool = max(pool, poolSample(i.uv+vec2<f32>( dstep.x*0.7,  dstep.y*0.7)));
-  pool = max(pool, poolSample(i.uv+vec2<f32>(-dstep.x*0.7,  dstep.y*0.7)));
-  pool = max(pool, poolSample(i.uv+vec2<f32>( dstep.x*0.7, -dstep.y*0.7)));
-  pool = max(pool, poolSample(i.uv+vec2<f32>(-dstep.x*0.7, -dstep.y*0.7)));
-
-  // ---- BLOOD DETECTION: red chroma routes AROUND the black/white threshold ----
-  // chroma = how much the red channel exceeds the brighter of green/blue.
-  let chroma = src.r - max(src.g, src.b);
-  let isBlood = smoothstep(CHROMA_G, CHROMA_G*2.0, chroma);  // 0 = ink/paper, 1 = blood
-
-  // ---- SMOOTHED luminance feeding the hard threshold ----
-  // A small 3x3-ish tap average tames the aliasing/high-frequency noise that a hard
-  // threshold would otherwise shatter into zebra streaks. Flat planes stay flat.
-  let o = texel;
-  var lum = lumAt(i.uv) * 4.0;
-  lum += lumAt(i.uv+vec2<f32>( o.x,0.0))*2.0 + lumAt(i.uv+vec2<f32>(-o.x,0.0))*2.0;
-  lum += lumAt(i.uv+vec2<f32>(0.0, o.y))*2.0 + lumAt(i.uv+vec2<f32>(0.0,-o.y))*2.0;
-  lum += lumAt(i.uv+vec2<f32>( o.x, o.y)) + lumAt(i.uv+vec2<f32>(-o.x, o.y));
-  lum += lumAt(i.uv+vec2<f32>( o.x,-o.y)) + lumAt(i.uv+vec2<f32>(-o.x,-o.y));
-  lum = lum / 16.0;
-
-  // ---- HALFTONE dot field in screen space (print dots) ----
-  let px = i.uv * res;
-  let ca = 0.70710678; let sa = 0.70710678;
-  let rp = vec2<f32>(px.x*ca - px.y*sa, px.x*sa + px.y*ca);
-  let dotuv = fract(rp / (res.y / HALF_SCL)) - 0.5;
-  let dotd = length(dotuv);
-
-  // ---- hard threshold with a NARROW halftone-dithered transition band ----
-  // Outside the band: flat solid white paper or flat solid black ink (the dominant
-  // read). Only genuine mid-luminance gradients inside \xB1INK_BAND get stippled.
-  let lo = INK_T - INK_BAND;
-  let hi = INK_T + INK_BAND;
-  let tnorm = clamp((lum - lo) / max(hi - lo, 1e-4), 0.0, 1.0);
-  let dotR = sqrt(clamp(tnorm,0.0,1.0)) * 0.5;
-  let inkDot = step(dotd, dotR);
-  var ink = 1.0;
-  if(lum >= hi){ ink = 0.0; }
-  else if(lum <= lo){ ink = 1.0; }
-  else { ink = 1.0 - inkDot; }
-  // FIGURE register: the privileged solid-black ink mass. We do NOT dither the
-  // figure (the halftone band speckles the coat); a clean hard split so El Traje
-  // reads as ONE bold solid-black silhouette. Its bright white rim/shell (lum high)
-  // stays paper white; its coat/hat (lum low) crushes fully solid.
-  var bwFig = smoothstep(INK_T-0.03, INK_T+0.03, lum);
-
-  // ENVIRONMENT register: paper-white dominant. The env luminance already lives in
-  // a LIGHT band (world shader ENV_FLOOR), so it never crosses the ink threshold \u2014
-  // here we simply pin it to white paper. Form is drawn ENTIRELY by the sobel
-  // contour pass below. (A very dark env pixel, e.g. deep focal shadow, may still
-  // dip via the same threshold for a sparse accent.)
-  var bwEnv = smoothstep(0.30, 0.52, lum);   // light-gray env -> paper white; only genuinely dark dips
-  // AUTHORED BLACK POOLS: where the dilated shadow-pool mask says so, drive the env
-  // toward solid ink \u2014 as a LARGE CONNECTED MASS (dilation already killed speckle).
-  // This is the deliberate focal darkness at depth / behind cover. The figure is
-  // excluded from the pool mask, so pool-black never originates from the figure.
-  bwEnv = min(bwEnv, 1.0 - smoothstep(0.30, 0.6, pool));
-
-  // choose register by the privileged-black mask
-  var bw = mix(bwEnv, bwFig, figMask);
-
-  // ---- INK CONTOUR (sobel on smoothed luminance) ----
-  // Clean solid-black outlines at luminance discontinuities (wall edges, cover, the
-  // figure). On the now-white environment THIS is what draws the alley: wall/floor
-  // seams, pillar corners, cover edges, beams. The single technique carries legibility.
-  let s = texel * 1.25;
-  let l00=lumAt(i.uv+vec2<f32>(-s.x,-s.y)); let l10=lumAt(i.uv+vec2<f32>(0.0,-s.y)); let l20=lumAt(i.uv+vec2<f32>(s.x,-s.y));
-  let l01=lumAt(i.uv+vec2<f32>(-s.x, 0.0));                                          let l21=lumAt(i.uv+vec2<f32>(s.x, 0.0));
-  let l02=lumAt(i.uv+vec2<f32>(-s.x, s.y)); let l12=lumAt(i.uv+vec2<f32>(0.0, s.y)); let l22=lumAt(i.uv+vec2<f32>(s.x, s.y));
-  let gx = (l20+2.0*l21+l22) - (l00+2.0*l01+l02);
-  let gy = (l02+2.0*l12+l22) - (l00+2.0*l10+l20);
-  let edge = sqrt(gx*gx + gy*gy);
-  let contour = smoothstep(EDGE_TH, EDGE_TH+EDGE_SFT, edge) * EDGE_STR;
-  bw = mix(bw, 0.0, contour);   // paint solid black ink on strong edges
-
-  // ---- print grain (very low amplitude, deterministic) ----
-  let gseed = i.uv * res + vec2<f32>(P.params.x*1.7, P.params.x*2.3);
-  let grain = (hash21(floor(gseed)) - 0.5) * GRAIN_A;
-  bw = clamp(bw + grain, 0.0, 1.0);
-
-  bw = clamp(bw, INK_GUARD, PAPER_G);
-
-  // ---- WHITE LIGHT-SHAFT: a radial glow emanating from the MOTIVATED KEY SOURCE.
-  //      The visible fixture sits down-alley at the vanishing point (roughly screen
-  //      center), so the shaft now RADIATES from that point instead of a detached
-  //      upper-left diagonal \u2014 reinforcing the causality "the light is THERE". It is
-  //      ADDITIVE and only lifts non-ink pixels, so it reads as glare blooming off
-  //      the source without washing the ink lines, pools or figure. ----
-  // The source projects near screen center (centered far-end fixture). Glare falls
-  // off radially from it; strongest at the source, fading outward.
-  let src2 = vec2<f32>(0.5, 0.46);                    // on-screen position of the key fixture
-  let dShaft = distance(i.uv, src2);
-  let band = 1.0 - smoothstep(0.0, SHAFT_W*2.2, dShaft);
-  let shaft = band * SHAFT_I;
-  // only lift pixels that are already paper-ish (don't wash ink lines / pools / figure)
-  bw = clamp(bw + shaft * smoothstep(0.45, 0.9, bw) * (1.0 - figMask), 0.0, 1.0);
-
-  // ---- compose: paper/ink in grayscale, then re-inject BLOOD RED on top ----
-  var outc = vec3<f32>(bw, bw, bw);
-  let bloodCol = vec3<f32>(max(src.r, BLOOD_FL), src.g*0.12, src.b*0.10);
-  outc = mix(outc, bloodCol, isBlood);
-  return vec4<f32>(outc, 1.0);
-}
-`;var D=document.getElementById("c"),Nt=document.getElementById("start"),go=document.getElementById("err"),ba=document.getElementById("cyl"),yo=document.getElementById("xh"),Oe=document.getElementById("rl"),xo=Oe.querySelector(".sweet"),pt=Oe.querySelector(".mk"),wt=document.getElementById("hit"),Tt=document.getElementById("dmgdir"),gt=document.getElementById("msg"),yt=document.getElementById("dbg"),Ao=document.getElementById("sten"),oe=document.getElementById("stlbl"),x={on:!1,frames:0,drawCalls:0,worldVerts:0,bloodInst:0,sparkInst:0,mainPassRan:0,cw:0,ch:0},M=new Array(21).fill("");function O(e,t=2){return(e>=0?" ":"")+e.toFixed(t)}function Sa(){x.on&&(M[0]="SEIS DEBUG  (` to hide)",M[1]="cam pos   "+O(n.pos[0])+" "+O(n.pos[1])+" "+O(n.pos[2]),M[2]="yaw/pitch "+O(n.yaw,3)+" / "+O(n.pitch,3)+" rad",M[3]="fwd dir   "+O(_.fwd[0])+" "+O(_.fwd[1])+" "+O(_.fwd[2]),M[4]="sun dir   "+O(C[0])+" "+O(C[1])+" "+O(C[2]),M[5]="draws     "+x.drawCalls+"   mainPass="+(x.mainPassRan?"YES":"NO"),M[6]="world v   "+x.worldVerts+"  (tris "+(x.worldVerts/3|0)+")",M[7]="blood/spk "+x.bloodInst+" / "+x.sparkInst+" inst",M[8]="canvas    "+x.cw+" x "+x.ch,M[9]="light     amb=0.17  shadowFloor=0.015  NdL=max(dot(N,L),0)",M[10]="loaded    "+T.loaded+"/6   rl="+T.rlPhase,M[11]="depthReady="+(Ea?"1":"0")+"  booted="+(Gt?"1":"0"),M[12]="-- EL TRAJE ------------",M[13]="player hp "+n.hp+"/"+f.PLAYER_HP+(n.dead?"  DEAD":""),M[14]="traje     "+(a.alive?"hp "+a.hp+"/"+f.TRAJE_HP:"DOWN")+"  state="+a.state,M[15]="canSee="+(a.canSee?"YES":"no ")+"   AGGRESSIVE="+(a.aggressive?"*** YES ***":"no"),M[16]="peekT   "+O(a.peekTimer,2)+"  lean="+O(a.lean,2)+"  dir="+(a.leanDir>0?"+":"-"),M[17]="cooldn  "+O(a.cooldown,2)+"  fireT="+O(a.fireTimer,2)+"  pos "+O(a.x,1)+" "+O(a.z,1),M[18]="-- STEALTH -------------",M[19]="pl expo "+O(n.exposure,2)+"  -> accMult "+O(qo(n.exposure),2)+"  acqCh "+O($o(n.exposure),2),M[20]="tj expo "+O(a.exposure,2)+"  acquired="+(a.acquired?"YES":"no ")+"  det="+a.state,yt.textContent=M.join(`
-`))}function ut(e){go.style.display="flex",go.textContent=e,Nt.style.display="none",console.error(e)}var Ko=[];for(let e=0;e<6;e++){let t=document.createElement("div");t.className="ch",ba.appendChild(t),Ko.push(t)}var jo=[],ge=[],La=[];function ue(e,t,o,r,s,i,c,h){let d=l=>jo.push(l[0],l[1],l[2],s,i,c,h);d(e),d(t),d(o),d(e),d(o),d(r)}function L(e,t,o,r,s,i,c,h=!0,d=!0){let l=[e,t,o],p=[r,t,o],u=[r,t,i],w=[e,t,i],g=[e,s,o],v=[r,s,o],y=[r,s,i],A=[e,s,i];ue(g,A,y,v,0,1,0,c),ue(l,p,u,w,0,-1,0,c),ue(l,g,v,p,0,0,-1,c),ue(w,u,y,A,0,0,1,c),ue(l,w,A,g,-1,0,0,c),ue(p,v,y,u,1,0,0,c),h&&ge.push({min:[e,t,o],max:[r,s,i],mat:c,blood:d})}var B=7,Y=60;L(-B,-.2,-4,B,0,Y,0,!0,!0);L(-B-.6,0,-4,-B,9,Y,1,!0,!0);L(B,0,-4,B+.6,9,Y,1,!0,!0);L(-B-.6,0,-4.6,B+.6,9,-4,1,!0,!0);L(-B-.6,0,Y,B+.6,9,Y+.6,1,!0,!0);for(let e=4;e<Y;e+=12)L(-B,8.2,e,B,8.6,e+.5,1,!1,!0);var Ma=[[-3.2,8,"pillar"],[3,13,"pillar"],[1,20,"crate"],[-2.4,22,"table"],[-4,27,"pillar"],[3.4,30,"crate"],[.4,36,"table"],[-1.8,40,"crate"],[3,45,"pillar"],[-3.4,48,"crate"]];for(let[e,t,o]of Ma)if(o==="pillar")L(e-.45,0,t-.45,e+.45,6.5,t+.45,3,!0,!0),L(e-.7,6.5,t-.7,e+.7,7,t+.7,3,!0,!0),L(e-.7,0,t-.7,e+.7,.35,t+.7,3,!0,!0);else if(o==="crate"){let r=1.1+e*t%5*.08;L(e-.65,0,t-.65,e+.65,r,t+.65,2,!0,!0),L(e-.35,r,t-.1,e+.45,r+.75,t+.55,2,!0,!0)}else L(e-1,0,t-.15,e+1,1.25,t+.15,2,!0,!0),L(e-.95,0,t-.12,e-.75,.5,t+.4,2,!0,!0),L(e+.75,0,t-.12,e+.95,.5,t+.4,2,!0,!0);for(let e of[-1,1]){let t=e>0?B:-B;L(t-e*.12,0,-4,t,.3,Y,1,!1,!0),L(t-e*.12,7.7,-4,t,8,Y,1,!1,!0)}for(let e=10;e<Y-6;e+=16)for(let t of[-1,1]){let o=t>0?B:-B;L(o-t*.1,0,e-.9,o,4.4,e+.9,1,!1,!0)}for(let e=0;e<Y;e+=5)L(-1.4,8.55,e+.4,1.4,8.7,e+3.2,3,!1,!0);var Oa=[[-3,25],[2.8,33],[-1.2,41]];for(let[e,t]of Oa){let o=.45+(e*7+t)%3*.14;L(e-.45,0,t-.35,e+.4,o,t+.4,2,!1,!0)}var et=Y-2.5;L(-3.2,.1,et,3.2,5.6,et+.35,6,!1,!1);L(-1,1.9,et-.7,1,3,et-.3,6,!1,!1);for(let e=0;e<E.LIGHTS.length;e++){if(e===E.HERO_LIGHT_IDX)continue;let[t,o,r]=E.LIGHTS[e];L(t-.55,o-.12,r-.45,t+.55,o+.05,r+.45,6,!1,!1),L(t-.06,o+.05,r-.06,t+.06,8.2,r+.06,6,!1,!1)}var xt=new Float32Array(jo),mt=xt.length/7,te=[];function Z(e,t,o,r,s,i,c,h){let d=l=>te.push(l[0],l[1],l[2],s,i,c,h);d(e),d(t),d(o),d(e),d(o),d(r)}function he(e,t,o,r,s,i,c){let h=[e,t,o],d=[r,t,o],l=[r,t,i],p=[e,t,i],u=[e,s,o],w=[r,s,o],g=[r,s,i],v=[e,s,i];Z(u,v,g,w,0,1,0,c),Z(h,d,l,p,0,-1,0,c),Z(h,u,w,d,0,0,-1,c),Z(p,l,g,v,0,0,1,c),Z(h,p,v,u,-1,0,0,c),Z(d,w,g,l,1,0,0,c)}function ne(e,t,o,r,s,i,c,h,d,l){for(let p=0;p<l;p++){let u=p/l,w=(p+1)/l,g=o+(r-o)*u,v=o+(r-o)*w,y=s+(i-s)*((u+w)*.5),A=c+(h-c)*((u+w)*.5);he(e-y,g,t-A,e+y,v,t+A,d)}}function ae(e,t,o,r,s,i,c,h){Z(e,t,o,r,s,i,c,h)}ne(-.14,0,0,1,.11,.14,.12,.15,4,4);ne(.14,0,0,1,.11,.14,.12,.15,4,4);ne(0,0,.72,1.32,.5,.3,.28,.2,4,9);ne(0,0,1.32,1.92,.28,.34,.19,.2,4,8);he(-.46,1.9,-.21,.46,2.04,.21,4);ne(0,0,2.04,2.14,.4,.22,.19,.13,4,2);he(-.085,2.1,-.085,.085,2.24,.085,4);ne(0,0,2.24,2.46,.155,.15,.15,.145,4,2);ne(0,-.02,2.46,2.52,.2,.21,.19,.2,5,1);ne(0,-.02,2.52,2.84,.21,.145,.2,.145,5,4);ae([-.21,2.49,-.2],[.21,2.49,-.2],[.21,2.49+-.1,-.4],[-.21,2.49+-.1,-.4],0,.4,-.9,5),ae([-.21,2.49,-.2],[-.21,2.49+-.1,-.4],[.21,2.49+-.1,-.4],[.21,2.49,-.2],0,-.4,.9,5),ae([-.21,2.49,.2],[-.21,2.49+-.085,.44],[.21,2.49+-.085,.44],[.21,2.49,.2],0,.4,.9,5),ae([-.21,2.49,.2],[.21,2.49,.2],[.21,2.49+-.085,.44],[-.21,2.49+-.085,.44],0,-.4,-.9,5),ae([-.21,2.49,-.2],[-.21,2.49+-.05,-.34],[-.21,2.49+-.05,.34],[-.21,2.49,.2],-.9,.3,0,5),ae([-.21,2.49,-.2],[-.21,2.49,.2],[-.21,2.49+-.05,.34],[-.21,2.49+-.05,-.34],.9,-.3,0,5),ae([.21,2.49,-.2],[.21,2.49,.2],[.21,2.49+-.05,.52],[.21,2.49+-.05,-.52],.9,.3,0,5),ae([.21,2.49,-.2],[.21,2.49+-.05,-.52],[.21,2.49+-.05,.52],[.21,2.49,.2],-.9,-.3,0,5);var Vr=te.length,Ra=te.length;he(.3,1.7-.06,-.16,.56,1.7+.06,-.02,4),he(.44,1.7-.05,-.42,.58,1.7+.05,-.14,4),he(.47,1.7-.035,-.6,.55,1.7+.035,-.4,4),he(.465,1.7-.08,-.44,.555,1.7-.02,-.36,4);var Ia=te.length,Ee=[.51,1.72,-.74],Pa=te.length;{let t=Ee[0],o=Ee[1],r=Ee[2]-.04,s=6;for(let i=0;i<s;i++){let c=i/s*Math.PI*2,h=(i+.5)/s*Math.PI*2,d=(i+1)/s*Math.PI*2,l=.3,p=.1,u=[t+Math.cos(c)*l,o+Math.sin(c)*l,r],w=[t+Math.cos(h)*p,o+Math.sin(h)*p,r],g=[t+Math.cos(d)*l,o+Math.sin(d)*l,r];Z(u,w,[t,o,r],[t,o,r],0,0,-1,7),Z(w,g,[t,o,r],[t,o,r],0,0,-1,7)}}var Da=te.length,Xe=te.length/7,$=new Float32Array(te.length),_o=.48,bo=.24,kt=2.86,b={crouch:0,armT:0,flashT:0};function pe(e,t){let o=b.crouch*.42,r=b.armT,s=b.flashT;for(let i=0;i<Xe;i++){let c=i*7,h=te,d=c,l=h[c],p=h[c+1],u=h[c+2];if(d>=Ra&&d<Ia&&(l=l-(1-r)*.3,u=u+(1-r)*.22),d>=Pa&&d<Da){let w=Ee[0],g=Ee[1],v=Ee[2]-.04;l=w+(l-w)*s,p=g+(p-g)*s,u=v+(u-v)*s}$[c]=l+e,$[c+1]=p-o,$[c+2]=u+t,$[c+3]=h[c+3],$[c+4]=h[c+4],$[c+5]=h[c+5],$[c+6]=h[c+6]}}var a={hp:f.TRAJE_HP,alive:!0,x:f.TRAJE_START_Z*0,z:f.TRAJE_START_Z,coverIdx:0,leanDir:0,lean:0,state:"stalk",stateT:0,fireTimer:0,canSee:!1,aggressive:!1,peekTimer:0,cooldown:0,dstX:0,dstZ:0,deathT:0,flinch:0,exposure:1,acquired:!1,muzzle:0},N={min:[0,0,0],max:[0,0,0],mat:4,blood:!0,isTraje:!0};ge.push(N);var Re=[{x:1,z:20,w:.75},{x:-2.4,z:22,w:1.1},{x:3.4,z:30,w:.75},{x:.4,z:36,w:1.1},{x:-1.8,z:40,w:.75},{x:3,z:45,w:.55},{x:-3.4,z:48,w:.75}],So=[[-3.2,3.25,8,.7,3.5,.7],[3,3.25,13,.7,3.5,.7],[1,.95,20,.65,1,.65],[-2.4,.7,22,1,.7,.3],[-4,3.25,27,.7,3.5,.7],[3.4,.95,30,.65,1,.65],[.4,.7,36,1,.7,.3],[-1.8,.95,40,.65,1,.65],[3,3.25,45,.7,3.5,.7],[-3.4,.95,48,.65,1,.65]],Ba=E.SHADOW_EPS,Ga=E.SHADOW_BIAS,Na=E.SHADOW_STEPS|0,ka=E.SHADOW_MAXDIST,Fa=E.SHADOW_K,Ha=E.LIGHT_RANGE_SOFT;function Lo(e,t,o,r,s,i,c,h,d){let l=Math.abs(e-r)-c,p=Math.abs(t-s)-h,u=Math.abs(o-i)-d,w=Math.max(l,0),g=Math.max(p,0),v=Math.max(u,0),y=Math.sqrt(w*w+g*g+v*v),A=Math.min(Math.max(l,Math.max(p,u)),0);return y+A}function Ca(e,t,o){let r=1e9;for(let s=0;s<So.length;s++){let i=So[s],c=Lo(e,t,o,i[0],i[1],i[2],i[3],i[4],i[5]);c<r&&(r=c)}if(a.alive){let s=kt*.5,i=a.leanDir*f.AI_LEAN_DIST*a.lean,c=Lo(e,t,o,a.x+i,s,a.z,.34,Math.max(s,.1),.34);c<r&&(r=c)}return r}function Ua(e,t,o,r,s,i,c){let h=1,d=Ga,l=Math.min(c,ka);for(let p=0;p<Na&&!(d>l);p++){let u=Ca(e+r*d,t+s*d,o+i*d);if(u<Ba)return 0;h=Math.min(h,Fa*u/d),d+=Math.min(Math.max(u,.06),1.2)}return h<0?0:h>1?1:h}function Xo(e,t,o){let r=0,s=E.LIGHTS;for(let i=0;i<s.length;i++){let c=s[i][0],h=s[i][1],d=s[i][2],l=s[i][3],p=c-e,u=h-t,w=d-o,g=Math.sqrt(p*p+u*u+w*w);if(g>l)continue;let v=1/Math.max(g,1e-4);p*=v,u*=v,w*=v;let y=l*(1-Ha),A=l,I=(g-y)/Math.max(A-y,1e-4);I=I<0?0:I>1?1:I,I=I*I*(3-2*I);let le=1-I,Be=Ua(e,t,o,p,u,w,g)*le;Be>r&&(r=Be)}return r}typeof window<"u"&&(window.litLevel=Xo);function Mo(e,t,o){let r=Xo(e,t,o);return Math.pow(r,f.STEALTH_EXPOSE_GAMMA)}function qo(e){return f.STEALTH_ACCURACY_MIN+(1-f.STEALTH_ACCURACY_MIN)*e}function $o(e){return f.STEALTH_DETECT_MIN+(1-f.STEALTH_DETECT_MIN)*e}var He=R(),Ce=R(),Ft=1.55;function vt(e){let t=a.x+e,o=Ft,r=a.z,s=n.pos[0]-t,i=n.pos[1]-o,c=n.pos[2]-r,h=Math.hypot(s,i,c);if(h<.001)return!0;He[0]=t,He[1]=o,He[2]=r,Ce[0]=s/h,Ce[1]=i/h,Ce[2]=c/h;for(let d of ge){if(d===N||d.mat===0)continue;let l=Fe(He,Ce,d.min,d.max);if(l.hit&&l.t>.05&&l.t<h-.15)return!1}return!0}function za(e){let t=e,o=-1e9;for(let r=0;r<Re.length;r++){if(r===e)continue;let s=Re[r],i=Math.hypot(s.x-n.pos[0],s.z-n.pos[2]),c=Math.hypot(s.x-a.x,s.z-a.z),h=-i*1-c*.5;h>o&&(o=h,t=r)}return t}function Wa(){let e=f.AI_ACCURACY+(a.aggressive?f.AI_AGGRO_ACC_BONUS:0);e*=qo(n.exposure);let t=a.x+a.leanDir*f.AI_LEAN_DIST*a.lean,o=Ft,r=a.z;for(let s=0;s<4;s++)nt(t,o,r,(Math.random()*2-1)*2.5,Math.random()*2+1,(Math.random()*2-1)*2.5,.12+Math.random()*.1);a.muzzle=.09,Math.random()<=e&&or()}function Oo(e){if(!a.alive){a.deathT+=e,a.lean=Math.max(0,a.lean-e*4),a.muzzle=0,b.flashT=0,b.armT=Math.max(0,b.armT-e*4),b.crouch=Math.min(1,b.crouch+e*3),pe(a.x,a.z);return}a.flinch>0&&(a.flinch=Math.max(0,a.flinch-e/f.TRAJE_FLINCH_TIME)),n.exposure=Mo(n.pos[0],f.STEALTH_CHEST_Y,n.pos[2]);{let h=a.leanDir*f.AI_LEAN_DIST*a.lean;a.exposure=Mo(a.x+h,Ft,a.z)}if(a.aggressive=T.reloading||T.loaded===0,a.fireTimer>0&&(a.fireTimer-=e),a.stateT+=e,a.state==="stalk"){if(a.lean=Math.max(0,a.lean-e*5),a.cooldown-=e,a.cooldown<=0){let h=n.pos[0]-a.x;if(a.leanDir=h>=0?1:-1,!vt(a.leanDir*f.AI_LEAN_DIST))if(vt(-a.leanDir*f.AI_LEAN_DIST))a.leanDir=-a.leanDir;else{Ro();return}a.state="peek",a.stateT=0,a.peekTimer=f.AI_PEEK_TIME*(a.aggressive?f.AI_AGGRO_PEEK_LONGER:1);let d=$o(n.exposure);a.aggressive&&(d=Math.min(1,d+.25)),a.acquired=Math.random()<d}}else if(a.state==="peek"){let h=Math.min(1,a.stateT/f.AI_PEEK_LEAN);a.peekTimer-=e,a.lean=a.peekTimer>0?h:Math.max(0,a.lean-e*6),a.canSee=vt(a.leanDir*f.AI_LEAN_DIST*a.lean);let d=f.AI_REACTION*(a.aggressive?f.AI_AGGRO_REACT_MULT:1);a.lean>.6&&a.canSee&&a.acquired&&a.stateT>=f.AI_PEEK_LEAN+d&&a.fireTimer<=0&&(Wa(),a.fireTimer=f.AI_FIRE_COOLDOWN),a.peekTimer<=0&&a.lean<=.02&&(!a.aggressive&&Math.random()<.5?Ro():(a.state="stalk",a.stateT=0,a.cooldown=f.AI_PEEK_COOLDOWN*(a.aggressive?f.AI_AGGRO_PEEK_MULT:1)))}else if(a.state==="reposition"){a.lean=Math.max(0,a.lean-e*5),a.canSee=!1;let h=a.dstX-a.x,d=a.dstZ-a.z,l=Math.hypot(h,d),p=f.AI_MOVE_SPEED*e;l<=p||l<.05?(a.x=a.dstX,a.z=a.dstZ,a.state="stalk",a.stateT=0,a.cooldown=f.AI_PEEK_COOLDOWN*(a.aggressive?f.AI_AGGRO_PEEK_MULT:1)):(a.x+=h/l*p,a.z+=d/l*p)}a.muzzle>0&&(a.muzzle=Math.max(0,a.muzzle-e));let t;a.state==="peek"?t=1-Math.min(1,a.lean*1.1):a.state==="stalk"?t=1:t=.85,b.crouch+=(t-b.crouch)*Math.min(1,e*9);let o=Math.max(a.lean,a.muzzle>0?1:0);b.armT+=(o-b.armT)*Math.min(1,e*14),b.flashT=a.muzzle>0?1:0;let r=a.leanDir*f.AI_LEAN_DIST*a.lean,s=a.flinch,i=(a.z>n.pos[2]?1:-1)*s*.28,c=Math.sin(s*40)*s*.07;pe(a.x+r+c,a.z+i),Te(r)}function Ro(){a.coverIdx=za(a.coverIdx);let e=Re[a.coverIdx];a.dstX=e.x,a.dstZ=e.z+(e.z>n.pos[2]?.9:-.9),a.state="reposition",a.stateT=0,a.lean=0}function Te(e){let t=a.x+e,o=a.z,r=b.crouch*.42;N.min[0]=t-_o,N.min[1]=0,N.min[2]=o-bo,N.max[0]=t+_o,N.max[1]=kt-r,N.max[2]=o+bo}function Jo(){a.hp=f.TRAJE_HP,a.alive=!0,a.x=0,a.z=f.TRAJE_START_Z,a.coverIdx=2,a.leanDir=1,a.lean=0,a.fireTimer=0,a.canSee=!1,a.aggressive=!1,a.peekTimer=0,a.cooldown=f.AI_PEEK_COOLDOWN,a.deathT=0,a.dstX=Re[2].x,a.dstZ=Re[2].z+.9,a.state="reposition",a.stateT=0,a.muzzle=0,b.crouch=.85,b.armT=0,b.flashT=0,pe(a.x,a.z),Te(0)}var m,At,Le,_e,Io,Ht,Ue,_t,be="rgba16float",Po=2048;async function Va(){if(!navigator.gpu)return ut("WebGPU no disponible. Usa un Chrome/Edge reciente (chrome://flags \u2192 WebGPU)."),!1;let e;try{e=await navigator.gpu.requestAdapter({powerPreference:"high-performance"})}catch{}return e?(m=await e.requestDevice(),m.lost.then(t=>{t.reason!=="destroyed"&&ut("Dispositivo GPU perdido: "+t.message)}),At=D.getContext("webgpu"),Le=navigator.gpu.getPreferredCanvasFormat(),At.configure({device:m,format:Le,alphaMode:"opaque"}),Ya(),Xt(),!0):(ut("Sin adaptador WebGPU. Activa la aceleraci\xF3n por hardware / actualiza los drivers de la GPU."),!1)}var Ct,bt,tt,St,Lt,Mt,it;var qe,Ut,Ae=new Float32Array(4),Zo=48,P=new Float32Array(Zo),Do=new Float32Array(16),ot,Qo,ea,Ot,ta,oa,aa,zt,ce,ra,Rt,sa,ia,It,na,at;function Ya(){Ct=m.createBuffer({size:Zo*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),bt=m.createBuffer({size:16*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),at=m.createBuffer({size:512,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),Ut=m.createBuffer({size:4*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),tt=m.createBuffer({size:xt.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),m.queue.writeBuffer(tt,0,xt),qe=m.createBuffer({size:$.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),St=m.createBuffer({size:f.BLOOD_MAX*z*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),Lt=m.createBuffer({size:Pe*z*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),Mt=m.createBuffer({size:f.SPARK_MAX*ie*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),it=m.createBuffer({size:ha*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),sa=m.createSampler({compare:"less"}),na=m.createSampler({magFilter:"linear",minFilter:"linear"}),Io=m.createTexture({size:[Po,Po,1],format:"depth32float",usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}),Ht=Io.createView();let e=m.createShaderModule({code:po}),t=m.createShaderModule({code:mo}),o=m.createShaderModule({code:uo}),r=m.createShaderModule({code:vo}),s=m.createShaderModule({code:Eo}),i=m.createShaderModule({code:wo}),c=m.createShaderModule({code:To}),h=m.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},{binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:"depth"}},{binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:"comparison"}}]});ot=m.createRenderPipeline({layout:m.createPipelineLayout({bindGroupLayouts:[h]}),vertex:{module:e,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"},{shaderLocation:2,offset:24,format:"float32"}]}]},fragment:{module:e,entryPoint:"fs",targets:[{format:be}]},primitive:{topology:"triangle-list",cullMode:"back"},depthStencil:{format:"depth24plus",depthWriteEnabled:!0,depthCompare:"less"}}),Qo=m.createRenderPipeline({layout:m.createPipelineLayout({bindGroupLayouts:[h]}),vertex:{module:t,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"},{shaderLocation:2,offset:24,format:"float32"}]}]},fragment:{module:t,entryPoint:"fs",targets:[{format:be}]},primitive:{topology:"triangle-list",cullMode:"front"},depthStencil:{format:"depth24plus",depthWriteEnabled:!0,depthCompare:"less"}});let d=m.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX,buffer:{type:"uniform"}}]});ea=m.createRenderPipeline({layout:m.createPipelineLayout({bindGroupLayouts:[d]}),vertex:{module:o,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[{shaderLocation:0,offset:0,format:"float32x3"}]}]},primitive:{topology:"triangle-list",cullMode:"none"},depthStencil:{format:"depth32float",depthWriteEnabled:!0,depthCompare:"less"}});let l={color:{srcFactor:"src-alpha",dstFactor:"one-minus-src-alpha",operation:"add"},alpha:{srcFactor:"one",dstFactor:"one-minus-src-alpha",operation:"add"}},p={color:{srcFactor:"src-alpha",dstFactor:"one",operation:"add"},alpha:{srcFactor:"one",dstFactor:"one",operation:"add"}};Ot=m.createRenderPipeline({layout:m.createPipelineLayout({bindGroupLayouts:[h]}),vertex:{module:r,entryPoint:"vs",buffers:[{arrayStride:z*4,stepMode:"instance",attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32"},{shaderLocation:2,offset:16,format:"float32"},{shaderLocation:3,offset:20,format:"float32x3"}]}]},fragment:{module:r,entryPoint:"fs",targets:[{format:be,blend:l}]},primitive:{topology:"triangle-list",cullMode:"none"},depthStencil:{format:"depth24plus",depthWriteEnabled:!1,depthCompare:"less-equal"}}),ta=m.createRenderPipeline({layout:m.createPipelineLayout({bindGroupLayouts:[h]}),vertex:{module:s,entryPoint:"vs",buffers:[{arrayStride:ie*4,stepMode:"instance",attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32"},{shaderLocation:2,offset:16,format:"float32"}]}]},fragment:{module:s,entryPoint:"fs",targets:[{format:be,blend:p}]},primitive:{topology:"triangle-list",cullMode:"none"},depthStencil:{format:"depth24plus",depthWriteEnabled:!1,depthCompare:"less-equal"}});let u=m.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:"uniform",hasDynamicOffset:!0}}]});oa=m.createRenderPipeline({layout:m.createPipelineLayout({bindGroupLayouts:[u]}),vertex:{module:i,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"},{shaderLocation:2,offset:24,format:"float32"}]}]},fragment:{module:i,entryPoint:"fs",targets:[{format:Le}]},primitive:{topology:"triangle-list",cullMode:"back"},depthStencil:{format:"depth24plus",depthWriteEnabled:!0,depthCompare:"less"}}),aa=m.createRenderPipeline({layout:m.createPipelineLayout({bindGroupLayouts:[u]}),vertex:{module:i,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"},{shaderLocation:2,offset:24,format:"float32"}]}]},fragment:{module:i,entryPoint:"fs",targets:[{format:Le}]},primitive:{topology:"triangle-list",cullMode:"front"},depthStencil:{format:"depth24plus",depthWriteEnabled:!0,depthCompare:"less"}}),It=m.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},{binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:"float"}},{binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:"filtering"}}]}),zt=m.createRenderPipeline({layout:m.createPipelineLayout({bindGroupLayouts:[It]}),vertex:{module:c,entryPoint:"vs"},fragment:{module:c,entryPoint:"fs",targets:[{format:Le}]},primitive:{topology:"triangle-list"}}),ra=m.createBindGroup({layout:d,entries:[{binding:0,resource:{buffer:bt}}]}),Rt=m.createBindGroup({layout:u,entries:[{binding:0,resource:{buffer:at,offset:0,size:160}}]}),Ka()}function Ka(){ce=m.createBindGroup({layout:ot.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:Ct}},{binding:1,resource:Ht},{binding:2,resource:sa}]})}var z=8,q=new Float32Array(f.BLOOD_MAX*z),fe=0,$e=0,rt=!0;function Ie(e,t,o,r,s,i,c,h){let d=$e*z;q[d]=e,q[d+1]=t,q[d+2]=o,q[d+3]=c,q[d+4]=h,q[d+5]=r,q[d+6]=s,q[d+7]=i,$e=($e+1)%f.BLOOD_MAX,fe<f.BLOOD_MAX&&fe++,rt=!0}var Pe=72,S=new Float32Array(Pe*z),W=new Float32Array(Pe*z),k=0,Q=0;function Wt(e,t,o,r,s,i,c,h){let d=Q*z;S[d]=e-a.x,S[d+1]=t+b.crouch*.42,S[d+2]=o-a.z,S[d+3]=c,S[d+4]=h,S[d+5]=r,S[d+6]=s,S[d+7]=i,Q=(Q+1)%Pe,k<Pe&&k++}function Pt(){let e=b.crouch*.42;for(let t=0;t<k;t++){let o=t*z;W[o]=S[o]+a.x,W[o+1]=S[o+1]-e,W[o+2]=S[o+2]+a.z,W[o+3]=S[o+3],W[o+4]=S[o+4],W[o+5]=S[o+5],W[o+6]=S[o+6],W[o+7]=S[o+7]}}function Vt(e,t,o,r,s,i,c,h){Wt(e,t,o,r,s,i,c,h)}function ja(){let e=b.crouch*.42;for(let t=0;t<k;t++){let o=t*z;Ie(S[o]+a.x,S[o+1]-e,S[o+2]+a.z,S[o+5],S[o+6],S[o+7],S[o+3],S[o+4])}k=0,Q=0}var ie=5,V=new Float32Array(f.SPARK_MAX*ie),se=new Float32Array(f.SPARK_MAX*3),Je=new Float32Array(f.SPARK_MAX),K=0;function nt(e,t,o,r,s,i,c){if(K>=f.SPARK_MAX)return;let h=K++,d=h*ie;V[d]=e,V[d+1]=t,V[d+2]=o,V[d+3]=.05+Math.random()*.04,V[d+4]=c,se[h*3]=r,se[h*3+1]=s,se[h*3+2]=i,Je[h]=c}function Xa(e){let t=0;for(let o=0;o<K;o++){let r=Je[o]-e;if(r<=0)continue;Je[o]=r;let s=o*3;se[s+1]-=28*e;let i=o*ie;V[i]+=se[s]*e,V[i+1]+=se[s+1]*e,V[i+2]+=se[s+2]*e,V[i+4]=r,t!==o&&(V.copyWithin(t*ie,i,i+ie),se.copyWithin(t*3,s,s+3),Je[t]=r),t++}K=t}var j=[];function U(e,t,o,r,s,i,c,h,d=-1){let l=p=>{j.push({p:[p[0],p[1],p[2]],n:[s,i,c],m:h,ch:d})};l(e),l(t),l(o),l(e),l(o),l(r)}function Yt(e,t,o,r,s,i,c,h,d=-1){U(e,t,o,r,s,i,c,h,d)}function X(e,t,o,r,s,i,c,h=-1){let d=[e,t,o],l=[r,t,o],p=[r,t,i],u=[e,t,i],w=[e,s,o],g=[r,s,o],v=[r,s,i],y=[e,s,i];U(w,y,v,g,0,1,0,c),U(d,l,p,u,0,-1,0,c),U(d,w,g,l,0,0,-1,c,h),U(u,p,v,y,0,0,1,c,h),U(d,u,y,w,-1,0,0,c),U(l,g,v,p,1,0,0,c)}function qa(e,t,o,r,s,i,c,h){let d=[];for(let l=0;l<i;l++){let p=l/i*Math.PI*2;d.push([e+Math.cos(p)*s,t+Math.sin(p)*s])}for(let l=0;l<i;l++){let p=d[l],u=d[(l+1)%i],w=(p[0]-e+u[0]-e)*.5,g=(p[1]-t+u[1]-t)*.5,v=Math.hypot(w,g)||1;U([p[0],p[1],o],[u[0],u[1],o],[u[0],u[1],r],[p[0],p[1],r],w/v,g/v,0,c)}for(let l=0;l<i;l++){let p=d[l],u=d[(l+1)%i];U([e,t,o],[p[0],p[1],o],[u[0],u[1],o],[e,t,o],0,0,-1,h),U([e,t,r],[u[0],u[1],r],[p[0],p[1],r],[e,t,r],0,0,1,h)}}X(-.045,-.015,-1,.045,.065,-.34,10);X(-.055,.045,-1,.055,.085,-.34,10);Yt([-.012,.087,-.97],[.012,.087,-.97],[.012,.087,-.38],[-.012,.087,-.38],0,1,0,15);X(-.012,.085,-1,.012,.12,-.95,10);var la=0,ca=0,$a=.135;qa(la,ca,-.34,-.04,$a,12,11,11);var da=[];for(let e=0;e<6;e++){let t=e/6*Math.PI*2+Math.PI/6,o=la+Math.cos(t)*.078,r=ca+Math.sin(t)*.078,s=j.length,i=.03;Yt([o-i,r-i,-.028],[o+i,r-i,-.028],[o+i,r+i,-.028],[o-i,r+i,-.028],0,0,1,12,e),da.push([s,j.length])}X(-.05,-.1,-.06,.05,.09,.1,10);X(-.045,-.2,.02,.045,-.1,.14,10);X(-.02,-.17,0,.02,-.08,.04,10);X(-.055,-.3,.1,.055,-.06,.22,14);X(-.05,-.46,.17,.05,-.28,.3,14);X(-.045,-.58,.24,.045,-.44,.36,14);X(-.022,.07,.08,.022,.2,.15,10);Yt([-.022,.2,.1],[.022,.2,.1],[.022,.15,.18],[-.022,.15,.18],0,.6,.8,10);var we=[0,.03,-1.03],Kt=[];{let t=we[0],o=we[1],r=we[2];for(let s=0;s<6;s++){let i=s/6*Math.PI*2,c=(s+.5)/6*Math.PI*2,h=(s+1)/6*Math.PI*2,d=.34,l=.12,p=j.length;U([t+Math.cos(i)*d,o+Math.sin(i)*d,r],[t+Math.cos(c)*l,o+Math.sin(c)*l,r],[t,o,r],[t,o,r],0,0,-1,16),U([t+Math.cos(c)*l,o+Math.sin(c)*l,r],[t+Math.cos(h)*d,o+Math.sin(h)*d,r],[t,o,r],[t,o,r],0,0,-1,16),Kt.push([p,j.length])}}var Ze=[];for(let[e,t]of Kt)for(let o=e;o<t;o++){let r=j[o];Ze.push(r.p[0],r.p[1],r.p[2])}var st=j.length,ha=st*7,J=new Float32Array(ha);function fa(){for(let e=0;e<st;e++){let t=j[e],o=e*7;J[o]=t.p[0],J[o+1]=t.p[1],J[o+2]=t.p[2],J[o+3]=t.n[0],J[o+4]=t.n[1],J[o+5]=t.n[2],J[o+6]=t.m}}var n={pos:R(0,f.EYE_HEIGHT,0),vel:R(0,0,0),onGround:!0,yaw:Math.PI,pitch:0,bobPhase:0,bobBlend:0,recoilPitch:0,recoilYaw:0,weaponRise:0,weaponSwayX:0,weaponSwayY:0,landDip:0,hp:f.PLAYER_HP,dead:!1,hitReact:0,exposure:1},_={eye:R(),fwd:R(0,0,-1),right:R(1,0,0),up:R(0,1,0)},T=io(),lt={flashMsg(e,t,o){De(e,t,o)},syncCylHUD(){ye()},showReloadBar(e,t){Oe.style.display="block";let o=t*2*100;xo.style.left=(e-t)*100+"%",xo.style.width=o+"%"},hideReloadBar(){Oe.style.display="none"}};function Ja(){lo(T,lt)}function Za(){co(T,lt)}function pa(){return ho(T,lt)}function Qa(e){fo(T,e,lt)}function Bo(){if(!(T.fireTimer>0)){if(T.reloading&&Za(),T.loaded<=0){De("CLIC",.25,"#888"),T.fireTimer=.18;return}for(let e=0;e<6;e++)if(T.chambers[e]){T.chambers[e]=!1;break}T.loaded--,T.fireTimer=f.FIRE_COOLDOWN,n.recoilPitch+=f.RECOIL_PITCH,n.recoilYaw+=(Math.random()*2-1)*f.RECOIL_YAW,n.weaponRise+=f.WEAPON_RISE,T.cylSpin+=Math.PI/3,T.muzzle=.08,yo.classList.add("recoil"),setTimeout(()=>yo.classList.remove("recoil"),90),tr(),ye()}}function ye(){for(let e=0;e<6;e++){let t=Ko[e];t.className="ch "+(T.chambers[e]?"l":"e"),T.reloading&&e===T.rlIndex&&(T.rlPhase==="sweep"||T.rlPhase==="jam")&&t.classList.add("active")}}function er(){T.reloading&&T.rlPhase==="sweep"?(pt.style.left=T.sweepT*100+"%",pt.style.opacity="1"):T.rlPhase==="jam"&&(pt.style.opacity="0.3"),ye()}var ze=R(),We=R();function tr(){ze[0]=n.pos[0],ze[1]=n.pos[1],ze[2]=n.pos[2],We[0]=_.fwd[0],We[1]=_.fwd[1],We[2]=_.fwd[2];let e=f.BULLET_RANGE,t=null,o=0,r=0,s=0,i=0,c=0,h=0;for(let d of ge){let l=Fe(ze,We,d.min,d.max);l.hit&&l.t<e&&l.t>.05&&(e=l.t,t=d,o=l.px,r=l.py,s=l.pz,i=l.nx,c=l.ny,h=l.nz)}if(t){if(t.isTraje){if(!a.alive)return;sr(o,r,s,i,c,h);for(let d=0;d<f.BLOOD_PER_HIT_TRAJE;d++){let l=Math.random()*Math.PI*2,p=Math.random()*.5;Vt(o+Math.cos(l)*p,r+Math.sin(l)*p*.6,s,i,c,h,.1+Math.random()*.14,Math.random())}a.flinch=1,a.hp-=1,a.hp<=0&&rr(o,r,s);return}ir(o,r,s,i,c,h)}}function or(){if(n.dead||!a.alive)return;n.hp-=f.TRAJE_DMG,pr(),n.hitReact=1,n.recoilPitch+=.05,n.recoilYaw+=(Math.random()*2-1)*.04;let e=a.x+a.leanDir*f.AI_LEAN_DIST*a.lean,t=a.z,o=e-n.pos[0],r=t-n.pos[2],s=Math.atan2(o,r),i=Math.PI-n.yaw;ua=(s-i)*180/Math.PI,ve=1,n.hp<=0&&(n.hp=0,ar())}var ve=0,ua=0,jt=0;function ar(){n.dead||(n.dead=!0,jt=0,De("EST\xC1S MUERTO \u2014 ENTER",1e9,"#d4111a"))}function rr(e,t,o){a.alive=!1,a.deathT=0,ja();for(let r=0;r<40;r++){let s=Math.random()*Math.PI*2,i=Math.random()*.9;Ie(e+Math.cos(s)*i,t-Math.random()*1.2,o+Math.sin(s)*i*.4,0,0,1,.12+Math.random()*.2,Math.random())}for(let r=0;r<30;r++){let s=Math.random()*Math.PI*2,i=Math.random()*1.3;Ie(a.x+Math.cos(s)*i,.01,a.z+Math.sin(s)*i,0,1,0,.22+Math.random()*.3,Math.random())}for(let r=0;r<14;r++)nt(e,t,o,(Math.random()*2-1)*3,Math.random()*4,(Math.random()*2-1)*3,.2+Math.random()*.2);N.min[0]=N.min[1]=N.min[2]=0,N.max[0]=N.max[1]=N.max[2]=0,De("EL TRAJE CAY\xD3 \u2014 ENTER",1e9,"#d4111a")}function ma(e,t,o,r,s,i,c,h,d,l,p){let u=0,w=1,g=0;Math.abs(s)>.9&&(u=1,w=0,g=0);let v=w*i-g*s,y=g*r-u*i,A=u*s-w*r,I=Math.hypot(v,y,A)||1;v/=I,y/=I,A/=I;let le=s*A-i*y,qt=i*v-r*A,Be=r*y-s*v;for(let $t=0;$t<c;$t++){let Jt=Math.random()*h,Zt=Math.random()*Math.PI*2,ct=Math.cos(Zt)*Jt,dt=Math.sin(Zt)*Jt,Qt=e+v*ct+le*dt,eo=t+y*ct+qt*dt,to=o+A*ct+Be*dt,oo=d+Math.random()*l,ao=p?Math.random():-(.001+Math.random());Dt?Wt(Qt,eo,to,r,s,i,oo,ao):Ie(Qt,eo,to,r,s,i,oo,ao)}}var Dt=!1;function sr(e,t,o,r,s,i){Dt=!0,ma(e,t,o,r,s,i,f.BLOOD_PER_HIT_DUMMY,.55,.1,.14,!0),Dt=!1,Vt(e,t,o,r,s,i,.22+Math.random()*.08,Math.random());for(let c=0;c<10;c++){let h=2+Math.random()*4;nt(e,t,o,r*h+(Math.random()*2-1)*2,s*h+Math.random()*3+1,i*h+(Math.random()*2-1)*2,.18+Math.random()*.15)}}function ir(e,t,o,r,s,i){ma(e,t,o,r,s,i,f.BLOOD_PER_HIT_WALL,.35,.05,.06,!1),Ie(e,t,o,r,s,i,.09+Math.random()*.06,-(.001+Math.random()));for(let c=0;c<6;c++){let h=2+Math.random()*4;nt(e,t,o,r*h+(Math.random()*2-1)*2,s*h+Math.random()*3+1,i*h+(Math.random()*2-1)*2,.18+Math.random()*.15)}}var re=Object.create(null),ee=!1;Nt.addEventListener("click",async()=>{if(await Ta())try{await D.requestPointerLock()}catch{}});document.addEventListener("pointerlockchange",()=>{ee=document.pointerLockElement===D,Nt.style.display=ee?"none":"flex"});document.addEventListener("mousemove",e=>{if(!ee)return;n.yaw-=e.movementX*f.MOUSE_SENS,n.pitch-=e.movementY*f.MOUSE_SENS;let t=Math.PI/2-.05;n.pitch>t&&(n.pitch=t),n.pitch<-t&&(n.pitch=-t)});document.addEventListener("mousedown",e=>{ee&&(n.dead||(e.button===0?T.reloading?pa():Bo():e.button===2&&Bo()))});window.addEventListener("contextmenu",e=>{ee&&e.preventDefault()});document.addEventListener("keydown",e=>{let t=e.code;if(re[t]=!0,t==="Backquote"){x.on=!x.on,yt.style.display=x.on?"block":"none",x.on||(yt.textContent=""),e.preventDefault();return}if(ee){if(t==="Enter"){nr();return}n.dead||(t==="KeyR"&&Ja(),t==="Space"&&n.onGround&&(n.vel[1]=f.JUMP_VEL,n.onGround=!1),t==="KeyF"&&T.reloading&&T.rlPhase==="sweep"&&pa())}});document.addEventListener("keyup",e=>{re[e.code]=!1});function nr(){n.pos[0]=0,n.pos[1]=f.EYE_HEIGHT,n.pos[2]=0,n.vel[0]=n.vel[1]=n.vel[2]=0,n.yaw=Math.PI,n.pitch=0,n.hp=f.PLAYER_HP,n.dead=!1,n.hitReact=0,jt=0,de=0,ve=0,wt.style.opacity=0,Tt.style.opacity=0,T.chambers=[!0,!0,!0,!0,!0,!0],T.loaded=6,T.reloading=!1,T.rlPhase="idle",T.cylOpen=0,fe=0,$e=0,rt=!0,K=0,k=0,Q=0;for(let e of La)e.hp=240;Jo(),Oe.style.display="none",ye(),De("RECARGA EL CALLEJ\xD3N",.6,"#d4111a")}var Ve=.35;function lr(e){let t=Math.sin(n.yaw),o=Math.cos(n.yaw),r=-t,s=-o,i=o,c=-t,h=0,d=0;re.KeyW&&(h+=r,d+=s),re.KeyS&&(h-=r,d-=s),re.KeyD&&(h+=i,d+=c),re.KeyA&&(h-=i,d-=c);let l=Math.hypot(h,d),u=re.ShiftLeft||re.ShiftRight?f.SPRINT_MAX:f.MOVE_MAX;l>0&&(h/=l,d/=l);let w=n.onGround?f.MOVE_ACCEL:f.AIR_ACCEL;if(l>0){n.vel[0]+=h*w*e,n.vel[2]+=d*w*e;let v=Math.hypot(n.vel[0],n.vel[2]);if(v>u){let y=u/v;n.vel[0]*=y,n.vel[2]*=y}}else if(n.onGround){let v=Math.hypot(n.vel[0],n.vel[2]);if(v>0){let y=Math.min(v,f.GROUND_FRICTION*e),A=(v-y)/v;n.vel[0]*=A,n.vel[2]*=A}}n.vel[1]-=f.GRAVITY*e,Go(0,n.vel[0]*e),Go(2,n.vel[2]*e);let g=!n.onGround;dr(n.vel[1]*e,g)}var cr=0;function va(e,t,o){let s=t-f.EYE_HEIGHT+.08,i=t-.02;for(let c of ge)if(c.mat!==4&&c.mat!==0&&e+Ve>c.min[0]&&e-Ve<c.max[0]&&o+Ve>c.min[2]&&o-Ve<c.max[2]&&i>c.min[1]&&s<c.max[1])return!0;return!1}function Go(e,t){let o=[n.pos[0],n.pos[1],n.pos[2]];o[e]+=t,va(o[0],o[1],o[2])?e===0?n.vel[0]=0:n.vel[2]=0:n.pos[e]+=t}function dr(e,t){let o=n.pos[1]+e,r=cr+f.EYE_HEIGHT;va(n.pos[0],o,n.pos[2])&&e>0&&(o=n.pos[1],n.vel[1]=0),o<=r?(t&&(n.landDip=f.LAND_KICK*Math.min(1,Math.abs(n.vel[1])/8)),o=r,n.vel[1]=0,n.onGround=!0):n.onGround=!1,n.pos[1]=o}function Me(e){n.recoilPitch-=n.recoilPitch*Math.min(1,f.RECOIL_RECOVER*e),n.recoilYaw-=n.recoilYaw*Math.min(1,f.RECOIL_RECOVER*e),n.weaponRise-=n.weaponRise*Math.min(1,f.WEAPON_SETTLE*e),n.landDip-=n.landDip*Math.min(1,10*e),n.hitReact-=n.hitReact*Math.min(1,9*e);let t=Math.hypot(n.vel[0],n.vel[2]),o=Math.min(1,t/f.MOVE_MAX);n.bobBlend+=(o-n.bobBlend)*Math.min(1,5*e),n.onGround&&(n.bobPhase+=e*f.BOB_FREQ*Math.PI*2*(.7+o*.5));let r=-Math.abs(Math.sin(n.bobPhase))*f.BOB_AMP_V*n.bobBlend,s=Math.sin(n.bobPhase)*f.BOB_AMP_H*n.bobBlend;n.weaponSwayX+=(-n.recoilYaw*4-n.weaponSwayX)*Math.min(1,6*e),n.weaponSwayY+=(n.recoilPitch*2-n.weaponSwayY)*Math.min(1,6*e);let i=n.hitReact,c=n.pitch+n.recoilPitch-n.landDip-i*.1,h=n.yaw+n.recoilYaw+Math.sin(i*34)*i*.03,d=Math.cos(c),l=Math.sin(c),p=Math.cos(h),u=Math.sin(h);_.fwd[0]=-u*d,_.fwd[1]=l,_.fwd[2]=-p*d,_.right[0]=p,_.right[1]=0,_.right[2]=-u,Ge(_.up,_.fwd,_.right),_.eye[0]=n.pos[0]+_.right[0]*s,_.eye[1]=n.pos[1]+r-n.landDip*.3,_.eye[2]=n.pos[2]+_.right[2]*s}var No=new Float32Array(16),ko=new Float32Array(16),Fo=new Float32Array(16),Et=new Float32Array(16),Ho=new Float32Array(16),Co=new Float32Array(16),Ye=R(),C=R();Ne(C,R(E.KEY_DIR_X,E.KEY_DIR_Y,E.KEY_DIR_Z));var Ke=R(),je=R(18,0,28),Uo=R(0,1,0),Ea=!1;function Xt(){let e=Math.min(window.devicePixelRatio||1,1.5),t=Math.max(2,Math.floor(D.clientWidth*e)),o=Math.max(2,Math.floor(D.clientHeight*e));D.width===t&&D.height===o&&_e||(D.width=t,D.height=o,_e&&_e.destroy(),_e=m.createTexture({size:[t,o,1],format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT}),Ue&&Ue.destroy(),Ue=m.createTexture({size:[t,o,1],format:be,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}),_t=Ue.createView(),zt&&(ia=m.createBindGroup({layout:It,entries:[{binding:0,resource:{buffer:Ut}},{binding:1,resource:_t},{binding:2,resource:na}]})),Ea=!0)}window.addEventListener("resize",()=>{m&&Xt()});var Qe=0;function hr(e){Qe+=e;let t=D.width/D.height;ht(Fo,1.15,t,.05,200),Ye[0]=_.eye[0]+_.fwd[0],Ye[1]=_.eye[1]+_.fwd[1],Ye[2]=_.eye[2]+_.fwd[2],ft(ko,_.eye,Ye,Uo),ke(No,Fo,ko);let o=0,r=0,s=28;Ke[0]=o-C[0]*40,Ke[1]=r-C[1]*40,Ke[2]=s-C[2]*40,je[0]=o,je[1]=r,je[2]=s,ft(Ho,Ke,je,Uo),ro(Co,-14,14,-16,16,.1,90),ke(Et,Co,Ho),P.set(No,0),P.set(Et,16),P[32]=C[0],P[33]=C[1],P[34]=C[2],P[35]=0,P[36]=_.eye[0],P[37]=_.eye[1],P[38]=_.eye[2],P[39]=0,P[40]=Qe,P[41]=t,P[42]=.045,P[43]=a.alive?a.exposure:1;let i=a.leanDir*f.AI_LEAN_DIST*a.lean;P[44]=a.x+i,P[45]=a.z,P[46]=a.alive?kt:0,P[47]=a.alive?1:0,m.queue.writeBuffer(Ct,0,P),Do.set(Et,0),m.queue.writeBuffer(bt,0,Do),m.queue.writeBuffer(qe,0,$),rt&&(m.queue.writeBuffer(St,0,q,0,fe*z),rt=!1),k>0&&a.alive&&(Pt(),m.queue.writeBuffer(Lt,0,W,0,k*z)),K>0&&m.queue.writeBuffer(Mt,0,V,0,K*ie),fr(),x.drawCalls=0,x.mainPassRan=0,x.worldVerts=mt,x.bloodInst=fe,x.sparkInst=K,x.cw=D.width,x.ch=D.height,x.frames++;let c=m.createCommandEncoder();{let l=c.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:Ht,depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"store"}});l.setPipeline(ea),l.setBindGroup(0,ra),l.setVertexBuffer(0,tt),l.draw(mt),x.drawCalls++,l.setVertexBuffer(0,qe),l.draw(Xe),x.drawCalls++,l.end()}let h=At.getCurrentTexture().createView(),d=_e.createView();{let l=c.beginRenderPass({colorAttachments:[{view:_t,clearValue:{r:.95,g:.95,b:.95,a:1},loadOp:"clear",storeOp:"store"}],depthStencilAttachment:{view:d,depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"store"}});l.setPipeline(ot),l.setBindGroup(0,ce),l.setVertexBuffer(0,tt),l.draw(mt),x.drawCalls++,x.mainPassRan=1,l.setVertexBuffer(0,qe),a.alive&&(l.setPipeline(Qo),l.setBindGroup(0,ce),l.draw(Xe),x.drawCalls++),l.setPipeline(ot),l.setBindGroup(0,ce),l.draw(Xe),x.drawCalls++,fe>0&&(l.setPipeline(Ot),l.setBindGroup(0,ce),l.setVertexBuffer(0,St),l.draw(6,fe),x.drawCalls++),k>0&&a.alive&&(l.setPipeline(Ot),l.setBindGroup(0,ce),l.setVertexBuffer(0,Lt),l.draw(6,k),x.drawCalls++),K>0&&(l.setPipeline(ta),l.setBindGroup(0,ce),l.setVertexBuffer(0,Mt),l.draw(6,K),x.drawCalls++),l.end()}Ae[0]=x.frames%4096,Ae[1]=1/D.width,Ae[2]=1/D.height,Ae[3]=Qe,m.queue.writeBuffer(Ut,0,Ae);{let l=c.beginRenderPass({colorAttachments:[{view:h,clearValue:{r:0,g:0,b:0,a:1},loadOp:"clear",storeOp:"store"}]});l.setPipeline(zt),l.setBindGroup(0,ia),l.draw(3),x.drawCalls++,l.end()}{let l=c.beginRenderPass({colorAttachments:[{view:h,loadOp:"load",storeOp:"store"}],depthStencilAttachment:{view:d,depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"store"}});l.setVertexBuffer(0,it),l.setPipeline(aa),l.setBindGroup(0,Rt,[256]),l.draw(st),x.drawCalls++,l.setPipeline(oa),l.setBindGroup(0,Rt,[0]),l.draw(st),x.drawCalls++,l.end()}m.queue.submit([c.finish()]),Sa()}var G=new Float32Array(16),zo=new Float32Array(16),Wo=new Float32Array(16),H=new Float32Array(40);function fr(){for(let p=0;p<6;p++){let[u,w]=da[p],g=T.chambers[p]?12:13;for(let v=u;v<w;v++)j[v].m=g}{let p=T.muzzle>0?1:0,u=we[0],w=we[1],g=we[2],v=0;for(let[y,A]of Kt)for(let I=y;I<A;I++){let le=j[I];le.p[0]=u+(Ze[v]-u)*p,le.p[1]=w+(Ze[v+1]-w)*p,le.p[2]=g+(Ze[v+2]-g)*p,v+=3}}fa(),m.queue.writeBuffer(it,0,J),xe(G);let e=.55,t=.17+n.weaponSwayX*.5,o=-.15-n.weaponRise+Math.sin(n.bobPhase)*.004*n.bobBlend-n.weaponSwayY*.4,r=-.42+n.weaponRise*.3,s=n.recoilPitch*1.4+n.weaponSwayY*.3,i=Math.cos(-s),c=Math.sin(-s),h=T.cylOpen*.5+.12,d=Math.cos(h),l=Math.sin(h);G[0]=e*d,G[1]=0,G[2]=e*-l,G[4]=e*(l*c),G[5]=e*i,G[6]=e*(d*c),G[8]=e*(l*i),G[9]=e*-c,G[10]=e*(d*i),G[12]=t,G[13]=o,G[14]=r,ht(Wo,.9,D.width/D.height,.01,10),ke(zo,Wo,G),H.set(zo,0),H.set(G,16),H[32]=C[0],H[33]=C[1],H[34]=C[2],H[35]=0,H[36]=Qe,H[37]=0,H[38]=0,m.queue.writeBuffer(at,0,H),H[37]=1,H[38]=.012,m.queue.writeBuffer(at,256,H)}var de=0,Se=0,Bt=0;function pr(){de=1}function De(e,t,o){gt.textContent=e,gt.style.color=o||"#ddd",Se=1,Bt=t}function ur(e){if(de>0){de=Math.max(0,de-e*2.4),wt.style.opacity=de;let t=de*.85;wt.style.background="radial-gradient(ellipse at center,rgba(150,0,0,0.0) 28%,rgba(190,0,0,"+t*.55+") 62%,rgba(210,0,0,"+t+") 100%)"}ve>0&&(ve=Math.max(0,ve-e*1.6),Tt.style.opacity=ve,Tt.style.transform="translate(-50%,-50%) rotate("+ua+"deg)"),Bt>0?Bt-=e:Se>0&&(Se=Math.max(0,Se-e*2)),gt.style.opacity=Se,mr(e),er()}var me=1;function mr(e){if(!ee||n.dead){Ao.style.opacity=0,oe.style.opacity=0;return}let t=n.exposure;me+=(t-me)*Math.min(1,8*e);let o=1-me;Ao.style.opacity=(o*.9).toFixed(3),me<.33?(oe.textContent="OCULTO",oe.style.color="#8fb0c8"):me<.7?(oe.textContent="EN SOMBRA",oe.style.color="#b9b9b9"):(oe.textContent="EXPUESTO",oe.style.color="#d4111a");let r=me>.7?.9:0;oe.style.opacity=Math.max(o*.85,r).toFixed(3)}var Vo=0,Yo=!1;function wa(e){if(requestAnimationFrame(wa),!m)return;let t=(e-Vo)/1e3;Vo=e,t>0||(t=.016),t>.05&&(t=.05),ee&&!n.dead?(T.fireTimer>0&&(T.fireTimer-=t),T.muzzle>0&&(T.muzzle-=t),lr(t),Qa(t),Oo(t)):ee&&n.dead&&(jt+=t,Oo(t)),Me(t),Xa(t),ur(t),Xt(),hr(t)}window.__peek=function(){return{px:+n.pos[0].toFixed(2),py:+n.pos[1].toFixed(2),pz:+n.pos[2].toFixed(2),yaw:+n.yaw.toFixed(2),pitch:+n.pitch.toFixed(2),loaded:T.loaded,hp:n.hp,trajeX:+a.x.toFixed(2),trajeZ:+a.z.toFixed(2),trajeAlive:a.alive,trajeState:a.state,trajeLean:+a.lean.toFixed(2),trajeCanSee:a.canSee,playerExposure:+n.exposure.toFixed(3),trajeExposure:+a.exposure.toFixed(3),trajeAcquired:a.acquired}};window.__noir_dbg={trajePos(){return{x:a.x,z:a.z,alive:a.alive}},poseOnTraje(e=2.6){k=0,Q=0,a.x=-2,a.z=8,a.lean=0,a.flinch=0,a.state="idle",a.stateT=0,b.crouch=0,b.armT=0,b.flashT=0,a.muzzle=0,pe(-2,8),Te(0),n.pos[0]=-2+.55,n.pos[1]=1.45,n.pos[2]=8-e,n.yaw=Math.PI-.12,n.pitch=.12,n.recoilPitch=0,n.recoilYaw=0,Me(.016)},poseReload(){T.cylOpen=1,T.chambers=[!0,!1,!0,!1,!1,!0],T.loaded=3},bloodOnTraje(){let e=a.x,t=a.z;for(let o=0;o<12;o++){let r=o*.618,s=Math.cos(r*6.28)*.3,i=1.05+Math.sin(r*6.28)*.6;Vt(e+s,i,t-.48,0,0,-1,.26+o*7%5*.03,.12+o*.07)}},poseFiring(e=!0){a.leanDir=1,a.state=e?"peek":"stalk",a.lean=e?.9:0,a.muzzle=e?.09:0,b.crouch=e?.1:1,b.armT=e?1:0,b.flashT=e?1:0;let t=a.leanDir*f.AI_LEAN_DIST*a.lean;pe(a.x+t,a.z),Te(t),n.pos[0]=a.x+t+1.3,n.pos[1]=1.72,n.pos[2]=a.z-2.6,n.yaw=Math.PI-.3,n.pitch=-.02,n.recoilPitch=0,n.recoilYaw=0,Me(.016)},poseFiringFront(){this.poseFiring(!0);let e=a.leanDir*f.AI_LEAN_DIST*a.lean;n.pos[0]=a.x+e+.5,n.pos[1]=1.72,n.pos[2]=a.z-3,n.yaw=Math.PI-.06,n.pitch=0,n.recoilPitch=0,n.recoilYaw=0,Me(.016)}};window.__bloodtest=function(){k=0,Q=0,a.x=0,a.z=10,a.alive=!0,b.crouch=0,Wt(.2,1.3,9.6,0,0,-1,.2,.3),Pt();let e=W[0];a.x=5,Pt();let t=W[0];return k=0,Q=0,{x0:+e.toFixed(3),x1:+t.toFixed(3),delta:+(t-e).toFixed(3)}};window.__hitboxtest=function(){k=0,Q=0,a.x=0,a.z=10,a.alive=!0,b.crouch=0,a.lean=0,a.leanDir=0,pe(0,10),Te(0);let e=0,t=1.4,o=2;function r(s,i,c){let h=[e,t,o],d=s-e,l=i-t,p=c-o,u=Math.hypot(d,l,p);d/=u,l/=u,p/=u;let w=[d,l,p],g=1e9,v=!1;for(let y of ge){let A=Fe(h,w,y.min,y.max);A.hit&&A.t<g&&A.t>.05&&(g=A.t,v=!!y.isTraje)}return v}return{chest:r(0,1.5,10),hat:r(0,2.6,10),shoulder:r(.4,2,10),missSide:r(1.2,1.5,10),missHigh:r(0,3.4,10)}};window.__probe=function(e,t,o,r,s,i,c){n.pos[0]=e,n.pos[1]=t,n.pos[2]=o,n.yaw=r,n.pitch=s,n.recoilPitch=0,n.recoilYaw=0,a.x=i,a.z=c,a.lean=0,a.flinch=0,pe(i,c),Te(0),Me(.016)};var Gt=!1;async function Ta(){return Gt?!0:await Va()?(Gt=!0,fa(),m.queue.writeBuffer(it,0,J),Jo(),ye(),Yo||(Yo=!0,requestAnimationFrame(wa)),!0):!1}Ta();ye();})();
+`;var D=document.getElementById("c"),Jt=document.getElementById("start"),Bo=document.getElementById("err"),Na=document.getElementById("cyl"),Go=document.getElementById("xh"),Ue=document.getElementById("rl"),Do=Ue.querySelector(".sweet"),At=Ue.querySelector(".mk"),bt=document.getElementById("hit"),Ot=document.getElementById("dmgdir"),Lt=document.getElementById("msg"),It=document.getElementById("dbg"),Co=document.getElementById("sten"),ce=document.getElementById("stlbl"),A={on:!1,frames:0,drawCalls:0,worldVerts:0,bloodInst:0,sparkInst:0,mainPassRan:0,cw:0,ch:0},R=new Array(21).fill("");function b(e,t=2){return(e>=0?" ":"")+e.toFixed(t)}function Ua(){A.on&&(R[0]="SEIS DEBUG  (` to hide)",R[1]="cam pos   "+b(n.pos[0])+" "+b(n.pos[1])+" "+b(n.pos[2]),R[2]="yaw/pitch "+b(n.yaw,3)+" / "+b(n.pitch,3)+" rad",R[3]="fwd dir   "+b(w.fwd[0])+" "+b(w.fwd[1])+" "+b(w.fwd[2]),R[4]="sun dir   "+b(K[0])+" "+b(K[1])+" "+b(K[2]),R[5]="draws     "+A.drawCalls+"   mainPass="+(A.mainPassRan?"YES":"NO"),R[6]="world v   "+A.worldVerts+"  (tris "+(A.worldVerts/3|0)+")",R[7]="blood/spk "+A.bloodInst+" / "+A.sparkInst+" inst",R[8]="canvas    "+A.cw+" x "+A.ch,R[9]="light     ambient="+M.AMBIENT+"  reach="+b(Ee[3],2),R[10]="loaded    "+y.loaded+"/6   rl="+y.rlPhase,R[11]="depthReady="+(Pa?"1":"0")+"  booted="+(Kt?"1":"0"),R[12]="-- EL TRAJE ------------",R[13]="player hp "+n.hp+"/"+u.PLAYER_HP+(n.dead?"  DEAD":""),R[14]="traje     "+(r.alive?"hp "+r.hp+"/"+u.TRAJE_HP:"DOWN")+"  state="+r.state,R[15]="canSee="+(r.canSee?"YES":"no ")+"   AGGRESSIVE="+(r.aggressive?"*** YES ***":"no"),R[16]="peekT   "+b(r.peekTimer,2)+"  lean="+b(r.lean,2)+"  dir="+(r.leanDir>0?"+":"-"),R[17]="cooldn  "+b(r.cooldown,2)+"  fireT="+b(r.fireTimer,2)+"  pos "+b(r.x,1)+" "+b(r.z,1),R[18]="-- STEALTH -------------",R[19]="pl expo "+b(n.exposure,2)+"  -> accMult "+b(sa(n.exposure),2)+"  acqCh "+b(na(n.exposure),2),R[20]="tj expo "+b(r.exposure,2)+"  acquired="+(r.acquired?"YES":"no ")+"  det="+r.state,It.textContent=R.join(`
+`))}function St(e){Bo.style.display="flex",Bo.textContent=e,Jt.style.display="none",console.error(e)}var aa=[];for(let e=0;e<6;e++){let t=document.createElement("div");t.className="ch",Na.appendChild(t),aa.push(t)}var ra=[],Oe=[],Va=[];function Me(e,t,o,a,s,i,c,d){let f=l=>ra.push(l[0],l[1],l[2],s,i,c,d);f(e),f(t),f(o),f(e),f(o),f(a)}function g(e,t,o,a,s,i,c,d=!0,f=!0){let l=[e,t,o],p=[a,t,o],h=[a,t,i],_=[e,t,i],x=[e,s,o],m=[a,s,o],v=[a,s,i],T=[e,s,i];Me(x,T,v,m,0,1,0,c),Me(l,p,h,_,0,-1,0,c),Me(l,x,m,p,0,0,-1,c),Me(_,h,v,T,0,0,1,c),Me(l,_,T,x,-1,0,0,c),Me(p,m,v,h,1,0,0,c),d&&Oe.push({min:[e,t,o],max:[a,s,i],mat:c,blood:f})}var k=Je.halfWidth,ae=Je.length,Y=Je.height;g(-k,-.2,-4,k,0,ae,0,!0,!0);g(-k-.6,0,-4,-k,Y,ae,1,!0,!0);g(k,0,-4,k+.6,Y,ae,1,!0,!0);g(-k-.6,0,-4.6,k+.6,Y,-4,1,!0,!0);g(-k-.6,0,ae,k+.6,Y,ae+.6,1,!0,!0);g(-k,Y,-4,k,Y+.3,ae,1,!0,!0);for(let e of Mt)g(...e,!0,!0);for(let[e,t,o]of xt)if(o==="pillar")g(e-.45,0,t-.45,e+.45,Y,t+.45,3,!0,!0),g(e-.6,Y-.28,t-.6,e+.6,Y,t+.6,8,!1,!0),g(e-.58,0,t-.58,e+.58,.24,t+.58,8,!1,!0);else if(o==="crate"){let a=wt(e,t);g(e-.65,0,t-.65,e+.65,a,t+.65,2,!0,!0),g(e-.35,a,t-.1,e+.45,a+.75,t+.55,2,!0,!0);for(let s of[-.48,.48])g(e+s-.045,.07,t-.67,e+s+.045,a-.05,t-.646,8,!1,!0)}else g(e-1,0,t-.15,e+1,1.25,t+.15,8,!0,!0),g(e-.95,0,t-.12,e-.75,.5,t+.4,8,!0,!0),g(e+.75,0,t-.12,e+.95,.5,t+.4,8,!0,!0);function F(e,t,o,a,s,i,c){let d=e*k,f=d-e*t;g(Math.min(d,f),o,s,Math.max(d,f),a,i,c,!1,!0)}for(let e of[-1,1])F(e,.1,0,.24,-4,ae,8),F(e,.07,.96,1.04,-4,ae,8),F(e,.12,Y-.18,Y,-4,ae,8);for(let[e,t]of[[-1,1.2],[1,6.3],[-1,12.1],[1,19.1],[-1,29],[1,43.3],[-1,49.5]])F(e,.12,.04,2.75,t-.73,t+.73,8),F(e,.16,.05,2.8,t-.84,t-.72,8),F(e,.16,.05,2.8,t+.72,t+.84,8),F(e,.16,2.72,2.85,t-.84,t+.84,8),F(e,.18,1.03,1.1,t+.45,t+.52,9),F(e,.18,1.85,1.98,t-.14,t+.14,9);for(let[e,t]of[[-1,1.1],[1,10.2],[-1,23.8],[1,36]]){let o=t+2;F(e,.04,1.45,3.5,o-.95,o+.95,6);for(let a=1.51;a<3.5;a+=.22)F(e,.16,a,a+.13,o-1.02,o+1.02,8);F(e,.2,1.37,1.49,o-1.09,o+1.09,8),F(e,.2,3.5,3.63,o-1.09,o+1.09,8);for(let a=0;a<8;a++)F(e,.23,.19,.89,o-.77+a*.19,o-.66+a*.19,9);F(e,.28,.18,.27,o-.85,o+.76,9),F(e,.28,.79,.88,o-.85,o+.76,9)}for(let e of[-1.55,1.55])g(e-.09,0,3.82,e+.09,2.75,4.42,8,!1,!0);g(-1.64,2.68,3.82,1.64,2.8,4.42,8,!1,!0);g(3.79,.94,8.83,5.28,1.04,11.36,8,!1,!0);for(let e=.2;e<.9;e+=.23)g(3.81,e,9.03,3.87,e+.12,11.15,8,!1,!0);g(4.02,1.04,9.42,4.42,1.13,10,9,!1,!0);g(4.07,1.13,9.48,4.38,1.19,9.91,9,!1,!0);g(4.65,1.04,10.1,5,1.075,10.55,1,!1,!0);var Re=M.LIGHTS[M.HERO_LIGHT_IDX][2];g(-2.1,.1,Re,2.1,3.65,Re+.12,6,!1,!1);g(-2.2,3.6,Re-.1,2.2,3.8,Re+.2,8,!1,!0);for(let e=.55;e<3.5;e+=.46)g(-2.1,e,Re-.07,2.1,e+.12,Re+.015,8,!1,!0);for(let e=0;e<M.LIGHTS.length;e++){if(e===M.HERO_LIGHT_IDX)continue;let[t,o,a]=M.LIGHTS[e];g(t-.36,o+.045,a-.32,t+.36,o+.17,a+.32,9,!1,!1),g(t-.25,o-.04,a-.22,t+.25,o+.05,a+.22,6,!1,!1),g(t-.035,o+.17,a-.035,t+.035,Y,a+.035,9,!1,!1)}var Bt=new Float32Array(ra),gt=Bt.length/7,ne=[];function oe(e,t,o,a,s,i,c,d){let f=l=>ne.push(l[0],l[1],l[2],s,i,c,d);f(e),f(t),f(o),f(e),f(o),f(a)}function ve(e,t,o,a,s,i,c){let d=[e,t,o],f=[a,t,o],l=[a,t,i],p=[e,t,i],h=[e,s,o],_=[a,s,o],x=[a,s,i],m=[e,s,i];oe(h,m,x,_,0,1,0,c),oe(d,f,l,p,0,-1,0,c),oe(d,h,_,f,0,0,-1,c),oe(p,l,x,m,0,0,1,c),oe(d,p,m,h,-1,0,0,c),oe(f,_,x,l,1,0,0,c)}function he(e,t,o,a,s,i,c,d,f,l){for(let p=0;p<l;p++){let h=p/l,_=(p+1)/l,x=o+(a-o)*h,m=o+(a-o)*_,v=s+(i-s)*((h+_)*.5),T=c+(d-c)*((h+_)*.5);ve(e-v,x,t-T,e+v,m,t+T,f)}}function fe(e,t,o,a,s,i,c,d){oe(e,t,o,a,s,i,c,d)}he(-.14,0,0,1,.11,.14,.12,.15,4,4);he(.14,0,0,1,.11,.14,.12,.15,4,4);he(0,0,.72,1.32,.5,.3,.28,.2,4,9);he(0,0,1.32,1.92,.28,.34,.19,.2,4,8);ve(-.46,1.9,-.21,.46,2.04,.21,4);he(0,0,2.04,2.14,.4,.22,.19,.13,4,2);ve(-.085,2.1,-.085,.085,2.24,.085,4);he(0,0,2.24,2.46,.155,.15,.15,.145,4,2);he(0,-.02,2.46,2.52,.2,.21,.19,.2,5,1);he(0,-.02,2.52,2.84,.21,.145,.2,.145,5,4);fe([-.21,2.49,-.2],[.21,2.49,-.2],[.21,2.49+-.1,-.4],[-.21,2.49+-.1,-.4],0,.4,-.9,5),fe([-.21,2.49,-.2],[-.21,2.49+-.1,-.4],[.21,2.49+-.1,-.4],[.21,2.49,-.2],0,-.4,.9,5),fe([-.21,2.49,.2],[-.21,2.49+-.085,.44],[.21,2.49+-.085,.44],[.21,2.49,.2],0,.4,.9,5),fe([-.21,2.49,.2],[.21,2.49,.2],[.21,2.49+-.085,.44],[-.21,2.49+-.085,.44],0,-.4,-.9,5),fe([-.21,2.49,-.2],[-.21,2.49+-.05,-.34],[-.21,2.49+-.05,.34],[-.21,2.49,.2],-.9,.3,0,5),fe([-.21,2.49,-.2],[-.21,2.49,.2],[-.21,2.49+-.05,.34],[-.21,2.49+-.05,-.34],.9,-.3,0,5),fe([.21,2.49,-.2],[.21,2.49,.2],[.21,2.49+-.05,.52],[.21,2.49+-.05,-.52],.9,.3,0,5),fe([.21,2.49,-.2],[.21,2.49+-.05,-.52],[.21,2.49+-.05,.52],[.21,2.49,.2],-.9,-.3,0,5);var Qr=ne.length,za=ne.length;ve(.3,1.7-.06,-.16,.56,1.7+.06,-.02,4),ve(.44,1.7-.05,-.42,.58,1.7+.05,-.14,4),ve(.47,1.7-.035,-.6,.55,1.7+.035,-.4,4),ve(.465,1.7-.08,-.44,.555,1.7-.02,-.36,4);var ka=ne.length,ge=[.51,1.72,-.74],Ya=ne.length;{let t=ge[0],o=ge[1],a=ge[2]-.04,s=6;for(let i=0;i<s;i++){let c=i/s*Math.PI*2,d=(i+.5)/s*Math.PI*2,f=(i+1)/s*Math.PI*2,l=.3,p=.1,h=[t+Math.cos(c)*l,o+Math.sin(c)*l,a],_=[t+Math.cos(d)*p,o+Math.sin(d)*p,a],x=[t+Math.cos(f)*l,o+Math.sin(f)*l,a];oe(h,_,[t,o,a],[t,o,a],0,0,-1,7),oe(_,x,[t,o,a],[t,o,a],0,0,-1,7)}}var Wa=ne.length,Gt=ne.length/7,ee=new Float32Array(ne.length),Fo=.48,Ho=.24,$t=2.86,S={crouch:0,armT:0,flashT:0};function ye(e,t){let o=S.crouch*.42,a=S.armT,s=S.flashT;for(let i=0;i<Gt;i++){let c=i*7,d=ne,f=c,l=d[c],p=d[c+1],h=d[c+2];if(f>=za&&f<ka&&(l=l-(1-a)*.3,h=h+(1-a)*.22),f>=Ya&&f<Wa){let _=ge[0],x=ge[1],m=ge[2]-.04;l=_+(l-_)*s,p=x+(p-x)*s,h=m+(h-m)*s}ee[c]=l+e,ee[c+1]=p-o,ee[c+2]=h+t,ee[c+3]=d[c+3],ee[c+4]=d[c+4],ee[c+5]=d[c+5],ee[c+6]=d[c+6]}}var r={hp:u.TRAJE_HP,alive:!0,x:u.TRAJE_START_Z*0,z:u.TRAJE_START_Z,coverIdx:0,leanDir:0,lean:0,state:"stalk",stateT:0,fireTimer:0,canSee:!1,aggressive:!1,peekTimer:0,cooldown:0,dstX:0,dstZ:0,deathT:0,flinch:0,exposure:1,acquired:!1,muzzle:0},U={min:[0,0,0],max:[0,0,0],mat:4,blood:!0,isTraje:!0};Oe.push(U);var Ve=[{x:1,z:20,w:.75},{x:-2.4,z:22,w:1.1},{x:3.4,z:30,w:.75},{x:.4,z:36,w:1.1},{x:-1.8,z:40,w:.75},{x:3,z:45,w:.55},{x:-3.4,z:48,w:.75}],me=new Float32Array(6),Ee=new Float32Array(4);function Zt(e,t,o,a=!1,s=null){let i=null;if(r.alive&&!a){let c=($t-S.crouch*.42)*.5;me[0]=r.x+r.leanDir*u.AI_LEAN_DIST*r.lean,me[1]=c,me[2]=r.z,me[3]=.34,me[4]=c,me[5]=.34,i=me}return To(e,t,o,i,s)}typeof window<"u"&&(window.litLevel=Zt);function No(e,t,o,a=!1,s=null){let i=Zt(e,t,o,a,s);return Math.pow(i,u.STEALTH_EXPOSE_GAMMA)}function sa(e){return u.STEALTH_ACCURACY_MIN+(1-u.STEALTH_ACCURACY_MIN)*e}function na(e){return u.STEALTH_DETECT_MIN+(1-u.STEALTH_DETECT_MIN)*e}var $e=O(),Ze=O(),Qt=1.55;function Pt(e){let t=r.x+e,o=Qt,a=r.z,s=n.pos[0]-t,i=n.pos[1]-o,c=n.pos[2]-a,d=Math.hypot(s,i,c);if(d<.001)return!0;$e[0]=t,$e[1]=o,$e[2]=a,Ze[0]=s/d,Ze[1]=i/d,Ze[2]=c/d;for(let f of Oe){if(f===U||f.mat===0)continue;let l=Ke($e,Ze,f.min,f.max);if(l.hit&&l.t>.05&&l.t<d-.15)return!1}return!0}function ja(e){let t=e,o=-1e9;for(let a=0;a<Ve.length;a++){if(a===e)continue;let s=Ve[a],i=Math.hypot(s.x-n.pos[0],s.z-n.pos[2]),c=Math.hypot(s.x-r.x,s.z-r.z),d=-i*1-c*.5;d>o&&(o=d,t=a)}return t}function Xa(){let e=u.AI_ACCURACY+(r.aggressive?u.AI_AGGRO_ACC_BONUS:0);e*=sa(n.exposure);let t=r.x+r.leanDir*u.AI_LEAN_DIST*r.lean,o=Qt,a=r.z;for(let s=0;s<4;s++)_t(t,o,a,(Math.random()*2-1)*2.5,Math.random()*2+1,(Math.random()*2-1)*2.5,.12+Math.random()*.1);r.muzzle=.09,Math.random()<=e&&ir()}function Uo(e){if(!r.alive){r.deathT+=e,r.lean=Math.max(0,r.lean-e*4),r.muzzle=0,S.flashT=0,S.armT=Math.max(0,S.armT-e*4),S.crouch=Math.min(1,S.crouch+e*3),ye(r.x,r.z);return}r.flinch>0&&(r.flinch=Math.max(0,r.flinch-e/u.TRAJE_FLINCH_TIME)),n.exposure=No(n.pos[0],n.pos[1]-u.EYE_HEIGHT+u.STEALTH_CHEST_Y,n.pos[2],!1,Ee);{let d=r.leanDir*u.AI_LEAN_DIST*r.lean;r.exposure=No(r.x+d,Qt-S.crouch*.42,r.z,!0)}if(r.aggressive=y.reloading||y.loaded===0,r.fireTimer>0&&(r.fireTimer-=e),r.stateT+=e,r.state==="stalk"){if(r.lean=Math.max(0,r.lean-e*5),r.cooldown-=e,r.cooldown<=0){let d=n.pos[0]-r.x;if(r.leanDir=d>=0?1:-1,!Pt(r.leanDir*u.AI_LEAN_DIST))if(Pt(-r.leanDir*u.AI_LEAN_DIST))r.leanDir=-r.leanDir;else{Vo();return}r.state="peek",r.stateT=0,r.peekTimer=u.AI_PEEK_TIME*(r.aggressive?u.AI_AGGRO_PEEK_LONGER:1);let f=na(n.exposure);r.aggressive&&(f=Math.min(1,f+.25)),r.acquired=Math.random()<f}}else if(r.state==="peek"){let d=Math.min(1,r.stateT/u.AI_PEEK_LEAN);r.peekTimer-=e,r.lean=r.peekTimer>0?d:Math.max(0,r.lean-e*6),r.canSee=Pt(r.leanDir*u.AI_LEAN_DIST*r.lean);let f=u.AI_REACTION*(r.aggressive?u.AI_AGGRO_REACT_MULT:1);r.lean>.6&&r.canSee&&r.acquired&&r.stateT>=u.AI_PEEK_LEAN+f&&r.fireTimer<=0&&(Xa(),r.fireTimer=u.AI_FIRE_COOLDOWN),r.peekTimer<=0&&r.lean<=.02&&(!r.aggressive&&Math.random()<.5?Vo():(r.state="stalk",r.stateT=0,r.cooldown=u.AI_PEEK_COOLDOWN*(r.aggressive?u.AI_AGGRO_PEEK_MULT:1)))}else if(r.state==="reposition"){r.lean=Math.max(0,r.lean-e*5),r.canSee=!1;let d=r.dstX-r.x,f=r.dstZ-r.z,l=Math.hypot(d,f),p=u.AI_MOVE_SPEED*e;l<=p||l<.05?(r.x=r.dstX,r.z=r.dstZ,r.state="stalk",r.stateT=0,r.cooldown=u.AI_PEEK_COOLDOWN*(r.aggressive?u.AI_AGGRO_PEEK_MULT:1)):(r.x+=d/l*p,r.z+=f/l*p)}r.muzzle>0&&(r.muzzle=Math.max(0,r.muzzle-e));let t;r.state==="peek"?t=1-Math.min(1,r.lean*1.1):r.state==="stalk"?t=1:t=.85,S.crouch+=(t-S.crouch)*Math.min(1,e*9);let o=Math.max(r.lean,r.muzzle>0?1:0);S.armT+=(o-S.armT)*Math.min(1,e*14),S.flashT=r.muzzle>0?1:0;let a=r.leanDir*u.AI_LEAN_DIST*r.lean,s=r.flinch,i=(r.z>n.pos[2]?1:-1)*s*.28,c=Math.sin(s*40)*s*.07;ye(r.x+a+c,r.z+i),be(a)}function Vo(){r.coverIdx=ja(r.coverIdx);let e=Ve[r.coverIdx];r.dstX=e.x,r.dstZ=e.z+(e.z>n.pos[2]?.9:-.9),r.state="reposition",r.stateT=0,r.lean=0}function be(e){let t=r.x+e,o=r.z,a=S.crouch*.42;U.min[0]=t-Fo,U.min[1]=0,U.min[2]=o-Ho,U.max[0]=t+Fo,U.max[1]=$t-a,U.max[2]=o+Ho}function ia(){r.hp=u.TRAJE_HP,r.alive=!0,r.x=0,r.z=u.TRAJE_START_Z,r.coverIdx=2,r.leanDir=1,r.lean=0,r.fireTimer=0,r.canSee=!1,r.aggressive=!1,r.peekTimer=0,r.cooldown=u.AI_PEEK_COOLDOWN,r.deathT=0,r.dstX=Ve[2].x,r.dstZ=Ve[2].z+.9,r.state="reposition",r.stateT=0,r.muzzle=0,S.crouch=.85,S.armT=0,S.flashT=0,ye(r.x,r.z),be(0)}var E,Dt,pt,Fe,zo,eo,Qe,Ct,nt="rgba16float",ko=2048;async function qa(){if(!navigator.gpu)return St("WebGPU no disponible. Usa un Chrome/Edge reciente (chrome://flags \u2192 WebGPU)."),!1;let e;try{e=await navigator.gpu.requestAdapter({powerPreference:"high-performance"})}catch{}return e?(E=await e.requestDevice(),E.addEventListener("uncapturederror",t=>console.error("WEBGPU:",t.error.message)),E.lost.then(t=>{t.reason!=="destroyed"&&St("Dispositivo GPU perdido: "+t.message)}),Dt=D.getContext("webgpu"),pt=navigator.gpu.getPreferredCanvasFormat(),Dt.configure({device:E,format:pt,alphaMode:"opaque"}),Ka(),po(),!0):(St("Sin adaptador WebGPU. Activa la aceleraci\xF3n por hardware / actualiza los drivers de la GPU."),!1)}var to,Ft,ut,Ht,Nt,Ut,Et;var it,oo,Ce=new Float32Array(4),la=48,I=new Float32Array(la),Yo=new Float32Array(16),ht,ca,Vt,fa,da,ao,Ae,pa,ua,ha,ma,zt,Ea,kt;function Ka(){to=E.createBuffer({size:la*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),Ft=E.createBuffer({size:16*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),kt=E.createBuffer({size:256,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),oo=E.createBuffer({size:4*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),ut=E.createBuffer({size:Bt.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),E.queue.writeBuffer(ut,0,Bt),it=E.createBuffer({size:ee.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),Ht=E.createBuffer({size:u.BLOOD_MAX*W*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),Nt=E.createBuffer({size:ke*W*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),Ut=E.createBuffer({size:u.SPARK_MAX*ue*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),Et=E.createBuffer({size:xa*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),ha=E.createSampler({compare:"less"}),Ea=E.createSampler({magFilter:"linear",minFilter:"linear"}),zo=E.createTexture({size:[ko,ko,1],format:"depth32float",usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}),eo=zo.createView();let e=E.createShaderModule({code:Po}),t=E.createShaderModule({code:Ro}),o=E.createShaderModule({code:bo}),a=E.createShaderModule({code:Oo}),s=E.createShaderModule({code:Lo}),i=E.createShaderModule({code:Io}),c=E.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},{binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:"depth"}},{binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:"comparison"}}]});ht=E.createRenderPipeline({layout:E.createPipelineLayout({bindGroupLayouts:[c]}),vertex:{module:e,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"},{shaderLocation:2,offset:24,format:"float32"}]}]},fragment:{module:e,entryPoint:"fs",targets:[{format:nt}]},primitive:{topology:"triangle-list",cullMode:"back"},depthStencil:{format:"depth24plus",depthWriteEnabled:!0,depthCompare:"less"}});let d=E.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX,buffer:{type:"uniform"}}]});ca=E.createRenderPipeline({layout:E.createPipelineLayout({bindGroupLayouts:[d]}),vertex:{module:t,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[{shaderLocation:0,offset:0,format:"float32x3"}]}]},primitive:{topology:"triangle-list",cullMode:"none"},depthStencil:{format:"depth32float",depthWriteEnabled:!0,depthCompare:"less"}});let f={color:{srcFactor:"src-alpha",dstFactor:"one-minus-src-alpha",operation:"add"},alpha:{srcFactor:"one",dstFactor:"one-minus-src-alpha",operation:"add"}},l={color:{srcFactor:"src-alpha",dstFactor:"one",operation:"add"},alpha:{srcFactor:"one",dstFactor:"one",operation:"add"}};Vt=E.createRenderPipeline({layout:E.createPipelineLayout({bindGroupLayouts:[c]}),vertex:{module:o,entryPoint:"vs",buffers:[{arrayStride:W*4,stepMode:"instance",attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32"},{shaderLocation:2,offset:16,format:"float32"},{shaderLocation:3,offset:20,format:"float32x3"}]}]},fragment:{module:o,entryPoint:"fs",targets:[{format:nt,blend:f}]},primitive:{topology:"triangle-list",cullMode:"none"},depthStencil:{format:"depth24plus",depthWriteEnabled:!1,depthCompare:"less-equal"}}),fa=E.createRenderPipeline({layout:E.createPipelineLayout({bindGroupLayouts:[c]}),vertex:{module:a,entryPoint:"vs",buffers:[{arrayStride:ue*4,stepMode:"instance",attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32"},{shaderLocation:2,offset:16,format:"float32"}]}]},fragment:{module:a,entryPoint:"fs",targets:[{format:nt,blend:l}]},primitive:{topology:"triangle-list",cullMode:"none"},depthStencil:{format:"depth24plus",depthWriteEnabled:!1,depthCompare:"less-equal"}});let p=E.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:"uniform",hasDynamicOffset:!0}}]});da=E.createRenderPipeline({layout:E.createPipelineLayout({bindGroupLayouts:[p]}),vertex:{module:s,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"},{shaderLocation:2,offset:24,format:"float32"}]}]},fragment:{module:s,entryPoint:"fs",targets:[{format:pt}]},primitive:{topology:"triangle-list",cullMode:"back"},depthStencil:{format:"depth24plus",depthWriteEnabled:!0,depthCompare:"less"}}),zt=E.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},{binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:"float"}},{binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:"filtering"}}]}),ao=E.createRenderPipeline({layout:E.createPipelineLayout({bindGroupLayouts:[zt]}),vertex:{module:i,entryPoint:"vs"},fragment:{module:i,entryPoint:"fs",targets:[{format:pt}]},primitive:{topology:"triangle-list"}}),pa=E.createBindGroup({layout:d,entries:[{binding:0,resource:{buffer:Ft}}]}),ua=E.createBindGroup({layout:p,entries:[{binding:0,resource:{buffer:kt,offset:0,size:160}}]}),Ja()}function Ja(){Ae=E.createBindGroup({layout:ht.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:to}},{binding:1,resource:eo},{binding:2,resource:ha}]})}var W=8,Q=new Float32Array(u.BLOOD_MAX*W),Te=0,lt=0,mt=!0;function ze(e,t,o,a,s,i,c,d){let f=lt*W;Q[f]=e,Q[f+1]=t,Q[f+2]=o,Q[f+3]=c,Q[f+4]=d,Q[f+5]=a,Q[f+6]=s,Q[f+7]=i,lt=(lt+1)%u.BLOOD_MAX,Te<u.BLOOD_MAX&&Te++,mt=!0}var ke=72,P=new Float32Array(ke*W),X=new Float32Array(ke*W),V=0,re=0;function ro(e,t,o,a,s,i,c,d){let f=re*W;P[f]=e-r.x,P[f+1]=t+S.crouch*.42,P[f+2]=o-r.z,P[f+3]=c,P[f+4]=d,P[f+5]=a,P[f+6]=s,P[f+7]=i,re=(re+1)%ke,V<ke&&V++}function Yt(){let e=S.crouch*.42;for(let t=0;t<V;t++){let o=t*W;X[o]=P[o]+r.x,X[o+1]=P[o+1]-e,X[o+2]=P[o+2]+r.z,X[o+3]=P[o+3],X[o+4]=P[o+4],X[o+5]=P[o+5],X[o+6]=P[o+6],X[o+7]=P[o+7]}}function so(e,t,o,a,s,i,c,d){ro(e,t,o,a,s,i,c,d)}function $a(){let e=S.crouch*.42;for(let t=0;t<V;t++){let o=t*W;ze(P[o]+r.x,P[o+1]-e,P[o+2]+r.z,P[o+5],P[o+6],P[o+7],P[o+3],P[o+4])}V=0,re=0}var ue=5,q=new Float32Array(u.SPARK_MAX*ue),pe=new Float32Array(u.SPARK_MAX*3),ct=new Float32Array(u.SPARK_MAX),J=0;function _t(e,t,o,a,s,i,c){if(J>=u.SPARK_MAX)return;let d=J++,f=d*ue;q[f]=e,q[f+1]=t,q[f+2]=o,q[f+3]=.05+Math.random()*.04,q[f+4]=c,pe[d*3]=a,pe[d*3+1]=s,pe[d*3+2]=i,ct[d]=c}function Za(e){let t=0;for(let o=0;o<J;o++){let a=ct[o]-e;if(a<=0)continue;ct[o]=a;let s=o*3;pe[s+1]-=28*e;let i=o*ue;q[i]+=pe[s]*e,q[i+1]+=pe[s+1]*e,q[i+2]+=pe[s+2]*e,q[i+4]=a,t!==o&&(q.copyWithin(t*ue,i,i+ue),pe.copyWithin(t*3,s,s+3),ct[t]=a),t++}J=t}var B=[];function N(e,t,o,a,s,i,c,d,f=-1){let l=p=>{B.push({p:[p[0],p[1],p[2]],n:[s,i,c],m:d,ch:f})};l(e),l(t),l(o),l(e),l(o),l(a)}function _a(e,t,o,a,s,i,c,d,f=-1){N(e,t,o,a,s,i,c,d,f)}function no(e,t,o,a,s,i,c,d=-1){let f=[e,t,o],l=[a,t,o],p=[a,t,i],h=[e,t,i],_=[e,s,o],x=[a,s,o],m=[a,s,i],v=[e,s,i];N(_,v,m,x,0,1,0,c),N(f,l,p,h,0,-1,0,c),N(f,_,x,l,0,0,-1,c,d),N(h,p,m,v,0,0,1,c,d),N(f,h,v,_,-1,0,0,c),N(l,x,m,p,1,0,0,c)}function io(e,t,o,a,s,i,c,d){let f=[];for(let l=0;l<i;l++){let p=l/i*Math.PI*2;f.push([e+Math.cos(p)*s,t+Math.sin(p)*s])}for(let l=0;l<i;l++){let p=f[l],h=f[(l+1)%i],_=(p[0]-e+h[0]-e)*.5,x=(p[1]-t+h[1]-t)*.5,m=Math.hypot(_,x)||1;N([p[0],p[1],o],[h[0],h[1],o],[h[0],h[1],a],[p[0],p[1],a],_/m,x/m,0,c)}for(let l=0;l<i;l++){let p=f[l],h=f[(l+1)%i];N([e,t,o],[p[0],p[1],o],[h[0],h[1],o],[e,t,o],0,0,-1,d),N([e,t,a],[h[0],h[1],a],[p[0],p[1],a],[e,t,a],0,0,1,d)}}function L(e,t,o,a,s,i){let c=t[0]-e[0],d=t[1]-e[1],f=t[2]-e[2],l=Math.hypot(c,d,f),p=[c/l,d/l,f/l],h=Math.abs(p[1])>.9?[1,0,0]:[0,1,0],_=[h[1]*p[2]-h[2]*p[1],h[2]*p[0]-h[0]*p[2],h[0]*p[1]-h[1]*p[0]],x=Math.hypot(..._);for(let T=0;T<3;T++)_[T]/=x;let m=[p[1]*_[2]-p[2]*_[1],p[2]*_[0]-p[0]*_[2],p[0]*_[1]-p[1]*_[0]],v=(T,C,G)=>T.map((ie,le)=>ie+C*(_[le]*Math.cos(G)+m[le]*Math.sin(G)));for(let T=0;T<s;T++){let C=T*2*Math.PI/s,G=(T+1)*2*Math.PI/s,ie=(C+G)*.5,le=_.map((Be,We)=>Be*Math.cos(ie)+m[We]*Math.sin(ie)),$=v(e,o,C),Z=v(e,o,G),Ie=v(t,a,G),xe=v(t,a,C);N($,Z,Ie,xe,...le,i),N(e,Z,$,e,-p[0],-p[1],-p[2],i),N(t,xe,Ie,t,...p,i)}}io(0,.025,-1,-.34,.057,10,10,10);no(-.039,.063,-.97,.039,.091,-.33,10);_a([-.012,.092,-.96],[.012,.092,-.96],[.012,.092,-.36],[-.012,.092,-.36],0,1,0,15);no(-.014,.092,-.98,.014,.122,-.93,10);var Qa=.14,Wt=B.length;io(0,0,-.34,-.04,Qa,16,11,11);var va=[];for(let e=0;e<6;e++){let t=e*Math.PI/3+Math.PI/6,o=Math.cos(t)*.08,a=Math.sin(t)*.08;io(o,a,-.039,-.034,.034,8,10,10);let s=B.length;for(let i=0;i<8;i++){let c=i*Math.PI/4,d=(i+1)*Math.PI/4,f=.025,l=-.031;_a([o,a,l],[o+Math.cos(c)*f,a+Math.sin(c)*f,l],[o+Math.cos(d)*f,a+Math.sin(d)*f,l],[o,a,l],0,0,1,12,e)}va.push([s,B.length])}var Ta=B.length,er=B.slice(Wt,Ta).map(e=>e.p.slice());no(-.047,-.1,-.065,.047,.082,.12,10);L([0,-.1,-.04],[0,-.2,.025],.026,.025,6,10);L([0,-.2,.025],[0,-.19,.145],.023,.023,6,10);L([0,-.19,.145],[0,-.08,.17],.022,.025,6,10);L([0,-.08,.035],[0,-.153,.018],.014,.011,5,10);L([0,-.1,.12],[0,-.46,.32],.072,.06,8,14);L([0,.06,.105],[0,.16,.165],.028,.021,6,10);L([.054,-.22,.22],[.065,-.43,.34],.095,.1,7,17);for(let e=0;e<4;e++){let t=-.18-e*.067,o=.112+e*.045;L([.065,t,o+.08],[.055,t,o],.032,.031,6,17),L([.055,t,o],[-.027,t-.011,o-.012],.031,.027,6,17),L([-.027,t-.011,o-.012],[-.055,t-.023,o+.043],.026,.019,5,17)}L([.09,-.27,.21],[.093,-.12,.11],.04,.032,6,17);L([.093,-.12,.11],[.037,-.115,.071],.031,.022,6,17);L([.07,-.43,.34],[.12,-.55,.4],.105,.11,8,19);L([.12,-.54,.4],[.25,-.95,.55],.12,.16,8,18);var jt=B.length;L([-.32,-.19,.1],[-.46,-.35,.24],.083,.098,7,17);for(let e=0;e<4;e++){let t=.025+e*.045;L([-.36,-.15,t],[-.26,-.08,t],.027,.023,6,17),L([-.26,-.08,t],[-.22,-.02,t-.02],.023,.017,5,17)}L([-.39,-.18,.175],[-.27,-.105,.19],.035,.025,6,17);L([-.46,-.35,.24],[-.53,-.43,.3],.099,.105,8,19);L([-.53,-.43,.3],[-.69,-.89,.53],.12,.155,8,18);var ya=B.length,tr=B.slice(jt,ya).map(e=>e.p.slice()),Pe=[0,.03,-1.03],lo=[];{let t=Pe[0],o=Pe[1],a=Pe[2];for(let s=0;s<6;s++){let i=s/6*Math.PI*2,c=(s+.5)/6*Math.PI*2,d=(s+1)/6*Math.PI*2,f=.34,l=.12,p=B.length;N([t+Math.cos(i)*f,o+Math.sin(i)*f,a],[t+Math.cos(c)*l,o+Math.sin(c)*l,a],[t,o,a],[t,o,a],0,0,-1,16),N([t+Math.cos(c)*l,o+Math.sin(c)*l,a],[t+Math.cos(d)*f,o+Math.sin(d)*f,a],[t,o,a],[t,o,a],0,0,-1,16),lo.push([p,B.length])}}var ft=[];for(let[e,t]of lo)for(let o=e;o<t;o++){let a=B[o];ft.push(a.p[0],a.p[1],a.p[2])}var co=B.length,xa=co*7,te=new Float32Array(xa);function Ma(){for(let e=0;e<co;e++){let t=B[e],o=e*7;te[o]=t.p[0],te[o+1]=t.p[1],te[o+2]=t.p[2],te[o+3]=t.n[0],te[o+4]=t.n[1],te[o+5]=t.n[2],te[o+6]=t.m}}var n={pos:O(0,u.EYE_HEIGHT,0),vel:O(0,0,0),onGround:!0,yaw:Math.PI,pitch:0,bobPhase:0,bobBlend:0,recoilPitch:0,recoilYaw:0,weaponRise:0,weaponSwayX:0,weaponSwayY:0,landDip:0,hp:u.PLAYER_HP,dead:!1,hitReact:0,exposure:1},w={eye:O(),fwd:O(0,0,-1),right:O(1,0,0),up:O(0,1,0)},y=xo(),vt={flashMsg(e,t,o){Ye(e,t,o)},syncCylHUD(){Le()},showReloadBar(e,t){Ue.style.display="block";let o=t*2*100;Do.style.left=(e-t)*100+"%",Do.style.width=o+"%"},hideReloadBar(){Ue.style.display="none"}};function or(){wo(y,vt)}function ar(){Ao(y,vt)}function wa(){return So(y,vt)}function rr(e){go(y,e,vt)}function Wo(){if(!(y.fireTimer>0)){if(y.reloading&&ar(),y.loaded<=0){Ye("CLIC",.25,"#888"),y.fireTimer=.18;return}for(let e=0;e<6;e++)if(y.chambers[e]){y.chambers[e]=!1;break}y.loaded--,y.fireTimer=u.FIRE_COOLDOWN,n.recoilPitch+=u.RECOIL_PITCH,n.recoilYaw+=(Math.random()*2-1)*u.RECOIL_YAW,n.weaponRise+=u.WEAPON_RISE,y.cylSpin+=Math.PI/3,y.muzzle=.08,Go.classList.add("recoil"),setTimeout(()=>Go.classList.remove("recoil"),90),nr(),Le()}}function Le(){for(let e=0;e<6;e++){let t=aa[e];t.className="ch "+(y.chambers[e]?"l":"e"),y.reloading&&e===y.rlIndex&&(y.rlPhase==="sweep"||y.rlPhase==="jam")&&t.classList.add("active")}}function sr(){y.reloading&&y.rlPhase==="sweep"?(At.style.left=y.sweepT*100+"%",At.style.opacity="1"):y.rlPhase==="jam"&&(At.style.opacity="0.3"),Le()}var et=O(),tt=O();function nr(){et[0]=n.pos[0],et[1]=n.pos[1],et[2]=n.pos[2],tt[0]=w.fwd[0],tt[1]=w.fwd[1],tt[2]=w.fwd[2];let e=u.BULLET_RANGE,t=null,o=0,a=0,s=0,i=0,c=0,d=0;for(let f of Oe){let l=Ke(et,tt,f.min,f.max);l.hit&&l.t<e&&l.t>.05&&(e=l.t,t=f,o=l.px,a=l.py,s=l.pz,i=l.nx,c=l.ny,d=l.nz)}if(t){if(t.isTraje){if(!r.alive)return;fr(o,a,s,i,c,d);for(let f=0;f<u.BLOOD_PER_HIT_TRAJE;f++){let l=Math.random()*Math.PI*2,p=Math.random()*.5;so(o+Math.cos(l)*p,a+Math.sin(l)*p*.6,s,i,c,d,.1+Math.random()*.14,Math.random())}r.flinch=1,r.hp-=1,r.hp<=0&&cr(o,a,s);return}dr(o,a,s,i,c,d)}}function ir(){if(n.dead||!r.alive)return;n.hp-=u.TRAJE_DMG,vr(),n.hitReact=1,n.recoilPitch+=.05,n.recoilYaw+=(Math.random()*2-1)*.04;let e=r.x+r.leanDir*u.AI_LEAN_DIST*r.lean,t=r.z,o=e-n.pos[0],a=t-n.pos[2],s=Math.atan2(o,a),i=Math.PI-n.yaw;Aa=(s-i)*180/Math.PI,Se=1,n.hp<=0&&(n.hp=0,lr())}var Se=0,Aa=0,fo=0;function lr(){n.dead||(n.dead=!0,fo=0,Ye("EST\xC1S MUERTO \u2014 ENTER",1e9,"#d4111a"))}function cr(e,t,o){r.alive=!1,r.deathT=0,$a();for(let a=0;a<40;a++){let s=Math.random()*Math.PI*2,i=Math.random()*.9;ze(e+Math.cos(s)*i,t-Math.random()*1.2,o+Math.sin(s)*i*.4,0,0,1,.12+Math.random()*.2,Math.random())}for(let a=0;a<30;a++){let s=Math.random()*Math.PI*2,i=Math.random()*1.3;ze(r.x+Math.cos(s)*i,.01,r.z+Math.sin(s)*i,0,1,0,.22+Math.random()*.3,Math.random())}for(let a=0;a<14;a++)_t(e,t,o,(Math.random()*2-1)*3,Math.random()*4,(Math.random()*2-1)*3,.2+Math.random()*.2);U.min[0]=U.min[1]=U.min[2]=0,U.max[0]=U.max[1]=U.max[2]=0,Ye("EL TRAJE CAY\xD3 \u2014 ENTER",1e9,"#d4111a")}function Sa(e,t,o,a,s,i,c,d,f,l,p){let h=0,_=1,x=0;Math.abs(s)>.9&&(h=1,_=0,x=0);let m=_*i-x*s,v=x*a-h*i,T=h*s-_*a,C=Math.hypot(m,v,T)||1;m/=C,v/=C,T/=C;let G=s*T-i*v,ie=i*m-a*T,le=a*v-s*m;for(let $=0;$<c;$++){let Z=Math.random()*d,Ie=Math.random()*Math.PI*2,xe=Math.cos(Ie)*Z,Be=Math.sin(Ie)*Z,We=e+m*xe+G*Be,uo=t+v*xe+ie*Be,ho=o+T*xe+le*Be,mo=f+Math.random()*l,Eo=p?Math.random():-(.001+Math.random());Xt?ro(We,uo,ho,a,s,i,mo,Eo):ze(We,uo,ho,a,s,i,mo,Eo)}}var Xt=!1;function fr(e,t,o,a,s,i){Xt=!0,Sa(e,t,o,a,s,i,u.BLOOD_PER_HIT_DUMMY,.55,.1,.14,!0),Xt=!1,so(e,t,o,a,s,i,.22+Math.random()*.08,Math.random());for(let c=0;c<10;c++){let d=2+Math.random()*4;_t(e,t,o,a*d+(Math.random()*2-1)*2,s*d+Math.random()*3+1,i*d+(Math.random()*2-1)*2,.18+Math.random()*.15)}}function dr(e,t,o,a,s,i){Sa(e,t,o,a,s,i,u.BLOOD_PER_HIT_WALL,.35,.05,.06,!1),ze(e,t,o,a,s,i,.09+Math.random()*.06,-(.001+Math.random()));for(let c=0;c<6;c++){let d=2+Math.random()*4;_t(e,t,o,a*d+(Math.random()*2-1)*2,s*d+Math.random()*3+1,i*d+(Math.random()*2-1)*2,.18+Math.random()*.15)}}var de=Object.create(null),se=!1;Jt.addEventListener("click",async()=>{if(await ba())try{await D.requestPointerLock()}catch{}});document.addEventListener("pointerlockchange",()=>{se=document.pointerLockElement===D,Jt.style.display=se?"none":"flex"});document.addEventListener("mousemove",e=>{if(!se)return;n.yaw-=e.movementX*u.MOUSE_SENS,n.pitch-=e.movementY*u.MOUSE_SENS;let t=Math.PI/2-.05;n.pitch>t&&(n.pitch=t),n.pitch<-t&&(n.pitch=-t)});document.addEventListener("mousedown",e=>{se&&(n.dead||(e.button===0?y.reloading?wa():Wo():e.button===2&&Wo()))});window.addEventListener("contextmenu",e=>{se&&e.preventDefault()});document.addEventListener("keydown",e=>{let t=e.code;if(de[t]=!0,t==="Backquote"){A.on=!A.on,It.style.display=A.on?"block":"none",A.on||(It.textContent=""),e.preventDefault();return}if(se){if(t==="Enter"){pr();return}n.dead||(t==="KeyR"&&or(),t==="Space"&&n.onGround&&(n.vel[1]=u.JUMP_VEL,n.onGround=!1),t==="KeyF"&&y.reloading&&y.rlPhase==="sweep"&&wa())}});document.addEventListener("keyup",e=>{de[e.code]=!1});function pr(){n.pos[0]=0,n.pos[1]=u.EYE_HEIGHT,n.pos[2]=0,n.vel[0]=n.vel[1]=n.vel[2]=0,n.yaw=Math.PI,n.pitch=0,n.hp=u.PLAYER_HP,n.dead=!1,n.hitReact=0,fo=0,_e=0,Se=0,bt.style.opacity=0,Ot.style.opacity=0,y.chambers=[!0,!0,!0,!0,!0,!0],y.loaded=6,y.reloading=!1,y.rlPhase="idle",y.cylOpen=0,Te=0,lt=0,mt=!0,J=0,V=0,re=0;for(let e of Va)e.hp=240;ia(),Ue.style.display="none",Le(),Ye("RECARGA EL HOTEL",.6,"#d4111a")}var ot=.35;function ur(e){let t=Math.sin(n.yaw),o=Math.cos(n.yaw),a=-t,s=-o,i=o,c=-t,d=0,f=0;de.KeyW&&(d+=a,f+=s),de.KeyS&&(d-=a,f-=s),de.KeyD&&(d+=i,f+=c),de.KeyA&&(d-=i,f-=c);let l=Math.hypot(d,f),h=de.ShiftLeft||de.ShiftRight?u.SPRINT_MAX:u.MOVE_MAX;l>0&&(d/=l,f/=l);let _=n.onGround?u.MOVE_ACCEL:u.AIR_ACCEL;if(l>0){n.vel[0]+=d*_*e,n.vel[2]+=f*_*e;let m=Math.hypot(n.vel[0],n.vel[2]);if(m>h){let v=h/m;n.vel[0]*=v,n.vel[2]*=v}}else if(n.onGround){let m=Math.hypot(n.vel[0],n.vel[2]);if(m>0){let v=Math.min(m,u.GROUND_FRICTION*e),T=(m-v)/m;n.vel[0]*=T,n.vel[2]*=T}}n.vel[1]-=u.GRAVITY*e,jo(0,n.vel[0]*e),jo(2,n.vel[2]*e);let x=!n.onGround;mr(n.vel[1]*e,x)}var hr=0;function ga(e,t,o){let s=t-u.EYE_HEIGHT+.08,i=t-.02;for(let c of Oe)if(c.mat!==4&&c.mat!==0&&e+ot>c.min[0]&&e-ot<c.max[0]&&o+ot>c.min[2]&&o-ot<c.max[2]&&i>c.min[1]&&s<c.max[1])return!0;return!1}function jo(e,t){let o=[n.pos[0],n.pos[1],n.pos[2]];o[e]+=t,ga(o[0],o[1],o[2])?e===0?n.vel[0]=0:n.vel[2]=0:n.pos[e]+=t}function mr(e,t){let o=n.pos[1]+e,a=hr+u.EYE_HEIGHT;ga(n.pos[0],o,n.pos[2])&&e>0&&(o=n.pos[1],n.vel[1]=0),o<=a?(t&&(n.landDip=u.LAND_KICK*Math.min(1,Math.abs(n.vel[1])/8)),o=a,n.vel[1]=0,n.onGround=!0):n.onGround=!1,n.pos[1]=o}function Ne(e){n.recoilPitch-=n.recoilPitch*Math.min(1,u.RECOIL_RECOVER*e),n.recoilYaw-=n.recoilYaw*Math.min(1,u.RECOIL_RECOVER*e),n.weaponRise-=n.weaponRise*Math.min(1,u.WEAPON_SETTLE*e),n.landDip-=n.landDip*Math.min(1,10*e),n.hitReact-=n.hitReact*Math.min(1,9*e);let t=Math.hypot(n.vel[0],n.vel[2]),o=Math.min(1,t/u.MOVE_MAX);n.bobBlend+=(o-n.bobBlend)*Math.min(1,5*e),n.onGround&&(n.bobPhase+=e*u.BOB_FREQ*Math.PI*2*(.7+o*.5));let a=-Math.abs(Math.sin(n.bobPhase))*u.BOB_AMP_V*n.bobBlend,s=Math.sin(n.bobPhase)*u.BOB_AMP_H*n.bobBlend;n.weaponSwayX+=(-n.recoilYaw*4-n.weaponSwayX)*Math.min(1,6*e),n.weaponSwayY+=(n.recoilPitch*2-n.weaponSwayY)*Math.min(1,6*e);let i=n.hitReact,c=n.pitch+n.recoilPitch-n.landDip-i*.1,d=n.yaw+n.recoilYaw+Math.sin(i*34)*i*.03,f=Math.cos(c),l=Math.sin(c),p=Math.cos(d),h=Math.sin(d);w.fwd[0]=-h*f,w.fwd[1]=l,w.fwd[2]=-p*f,w.right[0]=p,w.right[1]=0,w.right[2]=-h,je(w.up,w.fwd,w.right),w.eye[0]=n.pos[0]+w.right[0]*s,w.eye[1]=n.pos[1]+a-n.landDip*.3,w.eye[2]=n.pos[2]+w.right[2]*s}var Xo=new Float32Array(16),qo=new Float32Array(16),Ko=new Float32Array(16),Rt=new Float32Array(16),Jo=new Float32Array(16),$o=new Float32Array(16),at=O(),K=O();Xe(K,O(M.KEY_DIR_X,M.KEY_DIR_Y,M.KEY_DIR_Z));var rt=O(),st=O(18,0,28),Zo=O(0,1,0),Pa=!1;function po(){let e=Math.min(window.devicePixelRatio||1,1.5),t=Math.max(2,Math.floor(D.clientWidth*e)),o=Math.max(2,Math.floor(D.clientHeight*e));D.width===t&&D.height===o&&Fe||(D.width=t,D.height=o,Fe&&Fe.destroy(),Fe=E.createTexture({size:[t,o,1],format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT}),Qe&&Qe.destroy(),Qe=E.createTexture({size:[t,o,1],format:nt,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}),Ct=Qe.createView(),ao&&(ma=E.createBindGroup({layout:zt,entries:[{binding:0,resource:{buffer:oo}},{binding:1,resource:Ct},{binding:2,resource:Ea}]})),Pa=!0)}window.addEventListener("resize",()=>{E&&po()});var dt=0;function Er(e){dt+=e;let t=D.width/D.height;Tt(Ko,1.15,t,.05,200),at[0]=w.eye[0]+w.fwd[0],at[1]=w.eye[1]+w.fwd[1],at[2]=w.eye[2]+w.fwd[2],yt(qo,w.eye,at,Zo),qe(Xo,Ko,qo);let o=0,a=0,s=28;rt[0]=o-K[0]*40,rt[1]=a-K[1]*40,rt[2]=s-K[2]*40,st[0]=o,st[1]=a,st[2]=s,yt(Jo,rt,st,Zo),_o($o,-14,14,-16,16,.1,90),qe(Rt,$o,Jo),I.set(Xo,0),I.set(Rt,16),I[32]=K[0],I[33]=K[1],I[34]=K[2],I[35]=0,I[36]=w.eye[0],I[37]=w.eye[1],I[38]=w.eye[2],I[39]=y.muzzle>0?1:0,I[40]=dt,I[41]=t,I[42]=r.muzzle>0?1:0,I[43]=r.alive?r.exposure:1;let i=r.leanDir*u.AI_LEAN_DIST*r.lean;I[44]=r.x+i,I[45]=r.z,I[46]=r.alive?$t-S.crouch*.42:0,I[47]=r.alive?1:0,E.queue.writeBuffer(to,0,I),Yo.set(Rt,0),E.queue.writeBuffer(Ft,0,Yo),E.queue.writeBuffer(it,0,ee),mt&&(E.queue.writeBuffer(Ht,0,Q,0,Te*W),mt=!1),V>0&&r.alive&&(Yt(),E.queue.writeBuffer(Nt,0,X,0,V*W)),J>0&&E.queue.writeBuffer(Ut,0,q,0,J*ue),_r(),A.drawCalls=0,A.mainPassRan=0,A.worldVerts=gt,A.bloodInst=Te,A.sparkInst=J,A.cw=D.width,A.ch=D.height,A.frames++;let c=E.createCommandEncoder();{let l=c.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:eo,depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"store"}});l.setPipeline(ca),l.setBindGroup(0,pa),l.setVertexBuffer(0,ut),l.draw(gt),A.drawCalls++,l.setVertexBuffer(0,it),l.draw(Gt),A.drawCalls++,l.end()}let d=Dt.getCurrentTexture().createView(),f=Fe.createView();{let l=c.beginRenderPass({colorAttachments:[{view:Ct,clearValue:{r:.025,g:.025,b:.025,a:0},loadOp:"clear",storeOp:"store"}],depthStencilAttachment:{view:f,depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"store"}});l.setPipeline(ht),l.setBindGroup(0,Ae),l.setVertexBuffer(0,ut),l.draw(gt),A.drawCalls++,A.mainPassRan=1,l.setVertexBuffer(0,it),l.setPipeline(ht),l.setBindGroup(0,Ae),l.draw(Gt),A.drawCalls++,Te>0&&(l.setPipeline(Vt),l.setBindGroup(0,Ae),l.setVertexBuffer(0,Ht),l.draw(6,Te),A.drawCalls++),V>0&&r.alive&&(l.setPipeline(Vt),l.setBindGroup(0,Ae),l.setVertexBuffer(0,Nt),l.draw(6,V),A.drawCalls++),J>0&&(l.setPipeline(fa),l.setBindGroup(0,Ae),l.setVertexBuffer(0,Ut),l.draw(6,J),A.drawCalls++),l.end()}Ce[0]=A.frames%4096,Ce[1]=1/D.width,Ce[2]=1/D.height,Ce[3]=dt,E.queue.writeBuffer(oo,0,Ce);{let l=c.beginRenderPass({colorAttachments:[{view:d,clearValue:{r:0,g:0,b:0,a:1},loadOp:"clear",storeOp:"store"}]});l.setPipeline(ao),l.setBindGroup(0,ma),l.draw(3),A.drawCalls++,l.end()}{let l=c.beginRenderPass({colorAttachments:[{view:d,loadOp:"load",storeOp:"store"}],depthStencilAttachment:{view:f,depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"store"}});l.setVertexBuffer(0,Et),l.setPipeline(da),l.setBindGroup(0,ua,[0]),l.draw(co),A.drawCalls++,l.end()}E.queue.submit([c.finish()]),Ua()}var H=new Float32Array(16),Qo=new Float32Array(16),ea=new Float32Array(16),j=new Float32Array(40);function _r(){for(let m=0;m<6;m++){let[v,T]=va[m],C=y.chambers[m]?12:13;for(let G=v;G<T;G++)B[G].m=C}let e=y.cylOpen;for(let m=Wt;m<Ta;m++){let v=er[m-Wt],T=B[m].p;T[0]=v[0]-.235*e,T[1]=v[1]-.015*e,T[2]=v[2]}for(let m=jt;m<ya;m++){let v=tr[m-jt],T=B[m].p;T[0]=v[0]-.32*(1-e),T[1]=v[1]-1.8*(1-e),T[2]=v[2]}{let m=y.muzzle>0?1:0,v=Pe[0],T=Pe[1],C=Pe[2],G=0;for(let[ie,le]of lo)for(let $=ie;$<le;$++){let Z=B[$];Z.p[0]=v+(ft[G]-v)*m,Z.p[1]=T+(ft[G+1]-T)*m,Z.p[2]=C+(ft[G+2]-C)*m,G+=3}}Ma(),E.queue.writeBuffer(Et,0,te),Ge(H);let t=.44,o=.18+n.weaponSwayX*.5,a=-.16-n.weaponRise+Math.sin(n.bobPhase)*.004*n.bobBlend-n.weaponSwayY*.4,s=-.49+n.weaponRise*.3,i=n.recoilPitch*1.4+n.weaponSwayY*.3,c=Math.cos(-i),d=Math.sin(-i),f=y.cylOpen*.5+.12,l=Math.cos(f),p=Math.sin(f);H[0]=t*l,H[1]=0,H[2]=t*-p,H[4]=t*(p*d),H[5]=t*c,H[6]=t*(l*d),H[8]=t*(p*c),H[9]=t*-d,H[10]=t*(l*c),H[12]=o,H[13]=a,H[14]=s,Tt(ea,.9,D.width/D.height,.01,10),qe(Qo,ea,H),j.set(Qo,0),j.set(H,16),Zt(n.pos[0],n.pos[1],n.pos[2],!1,Ee);let h=Ee[0],_=Ee[1],x=Ee[2];j[32]=h*w.right[0]+_*w.right[1]+x*w.right[2],j[33]=h*w.up[0]+_*w.up[1]+x*w.up[2],j[34]=-(h*w.fwd[0]+_*w.fwd[1]+x*w.fwd[2]),j[35]=Ee[3],j[36]=dt,j[37]=0,j[38]=0,j[39]=y.muzzle>0?1:0,E.queue.writeBuffer(kt,0,j)}var _e=0,He=0,qt=0;function vr(){_e=1}function Ye(e,t,o){Lt.textContent=e,Lt.style.color=o||"#ddd",He=1,qt=t}function Tr(e){if(_e>0){_e=Math.max(0,_e-e*2.4),bt.style.opacity=_e;let t=_e*.85;bt.style.background="radial-gradient(ellipse at center,rgba(150,0,0,0.0) 28%,rgba(190,0,0,"+t*.55+") 62%,rgba(210,0,0,"+t+") 100%)"}Se>0&&(Se=Math.max(0,Se-e*1.6),Ot.style.opacity=Se,Ot.style.transform="translate(-50%,-50%) rotate("+Aa+"deg)"),qt>0?qt-=e:He>0&&(He=Math.max(0,He-e*2)),Lt.style.opacity=He,yr(e),sr()}var we=1;function yr(e){if(!se||n.dead){Co.style.opacity=0,ce.style.opacity=0;return}let t=n.exposure;we+=(t-we)*Math.min(1,8*e);let o=1-we;Co.style.opacity=(o*.22).toFixed(3),we<.33?(ce.textContent="OCULTO",ce.style.color="#d0d0d0"):we<.7?(ce.textContent="EN SOMBRA",ce.style.color="#b9b9b9"):(ce.textContent="EXPUESTO",ce.style.color="#ececec");let a=we>.7?.9:0;ce.style.opacity=Math.max(o*.85,a).toFixed(3)}var ta=0,oa=!1;function Ra(e){if(requestAnimationFrame(Ra),!E)return;let t=(e-ta)/1e3;ta=e,t>0||(t=.016),t>.05&&(t=.05),se&&!n.dead?(y.fireTimer>0&&(y.fireTimer-=t),y.muzzle>0&&(y.muzzle-=t),ur(t),rr(t),Uo(t)):se&&n.dead&&(fo+=t,Uo(t)),Ne(t),Za(t),Tr(t),po(),Er(t)}window.__peek=function(){return{px:+n.pos[0].toFixed(2),py:+n.pos[1].toFixed(2),pz:+n.pos[2].toFixed(2),yaw:+n.yaw.toFixed(2),pitch:+n.pitch.toFixed(2),loaded:y.loaded,hp:n.hp,trajeX:+r.x.toFixed(2),trajeZ:+r.z.toFixed(2),trajeAlive:r.alive,trajeState:r.state,trajeLean:+r.lean.toFixed(2),trajeCanSee:r.canSee,playerExposure:+n.exposure.toFixed(3),trajeExposure:+r.exposure.toFixed(3),trajeAcquired:r.acquired}};window.__noir_dbg={trajePos(){return{x:r.x,z:r.z,alive:r.alive}},poseOnTraje(e=2.6){V=0,re=0,r.x=-2,r.z=8,r.lean=0,r.flinch=0,r.state="idle",r.stateT=0,S.crouch=0,S.armT=0,S.flashT=0,r.muzzle=0,ye(-2,8),be(0),n.pos[0]=-2+.55,n.pos[1]=1.45,n.pos[2]=8-e,n.yaw=Math.PI-.12,n.pitch=.12,n.recoilPitch=0,n.recoilYaw=0,Ne(.016)},poseReload(){y.cylOpen=1,y.chambers=[!0,!1,!0,!1,!1,!0],y.loaded=3},bloodOnTraje(){let e=r.x,t=r.z;for(let o=0;o<12;o++){let a=o*.618,s=Math.cos(a*6.28)*.3,i=1.05+Math.sin(a*6.28)*.6;so(e+s,i,t-.48,0,0,-1,.26+o*7%5*.03,.12+o*.07)}},poseFiring(e=!0){r.leanDir=1,r.state=e?"peek":"stalk",r.lean=e?.9:0,r.muzzle=e?.09:0,S.crouch=e?.1:1,S.armT=e?1:0,S.flashT=e?1:0;let t=r.leanDir*u.AI_LEAN_DIST*r.lean;ye(r.x+t,r.z),be(t),n.pos[0]=r.x+t+1.3,n.pos[1]=1.72,n.pos[2]=r.z-2.6,n.yaw=Math.PI-.3,n.pitch=-.02,n.recoilPitch=0,n.recoilYaw=0,Ne(.016)},poseFiringFront(){this.poseFiring(!0);let e=r.leanDir*u.AI_LEAN_DIST*r.lean;n.pos[0]=r.x+e+.5,n.pos[1]=1.72,n.pos[2]=r.z-3,n.yaw=Math.PI-.06,n.pitch=0,n.recoilPitch=0,n.recoilYaw=0,Ne(.016)}};window.__bloodtest=function(){V=0,re=0,r.x=0,r.z=10,r.alive=!0,S.crouch=0,ro(.2,1.3,9.6,0,0,-1,.2,.3),Yt();let e=X[0];r.x=5,Yt();let t=X[0];return V=0,re=0,{x0:+e.toFixed(3),x1:+t.toFixed(3),delta:+(t-e).toFixed(3)}};window.__hitboxtest=function(){V=0,re=0,r.x=0,r.z=10,r.alive=!0,S.crouch=0,r.lean=0,r.leanDir=0,ye(0,10),be(0);let e=0,t=1.4,o=2;function a(s,i,c){let d=[e,t,o],f=s-e,l=i-t,p=c-o,h=Math.hypot(f,l,p);f/=h,l/=h,p/=h;let _=[f,l,p],x=1e9,m=!1;for(let v of Oe){let T=Ke(d,_,v.min,v.max);T.hit&&T.t<x&&T.t>.05&&(x=T.t,m=!!v.isTraje)}return m}return{chest:a(0,1.5,10),hat:a(0,2.6,10),shoulder:a(.4,2,10),missSide:a(1.2,1.5,10),missHigh:a(0,3.4,10)}};window.__probe=function(e,t,o,a,s,i,c){n.pos[0]=e,n.pos[1]=t,n.pos[2]=o,n.yaw=a,n.pitch=s,n.recoilPitch=0,n.recoilYaw=0,r.x=i,r.z=c,r.lean=0,r.flinch=0,ye(i,c),be(0),Ne(.016)};var Kt=!1;async function ba(){return Kt?!0:await qa()?(Kt=!0,Ma(),E.queue.writeBuffer(Et,0,te),ia(),Le(),oa||(oa=!0,requestAnimationFrame(Ra)),!0):!1}ba();Le();})();
 
 
 </script>

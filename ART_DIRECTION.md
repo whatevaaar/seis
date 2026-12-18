@@ -1,5 +1,7 @@
 # SEIS — ART DIRECTION SPEC
 
+> Documento histórico del prototipo. Ver [rediseño por fases](docs/REDESIGN_PHASES.md) para la nueva dirección.
+
 > **Purpose:** A concrete, WebGPU-implementable art direction for pushing SEIS toward a Sin City / graphic-novel comic look. This doc feeds **Phase 3 (lighting engine)** and **Phase 4 (visual polish)** from `HANDOFF.md` §14. It is a design doc — **no code is changed here.**
 >
 > **Current state (what I see in the shots):** white paper + black-ink contour lines (Sobel), El Traje as a solid-black hatted figure, blood red as the only color. It reads as a clean line-art noir *room* — but it reads like a **clinical architectural CAD drawing**, not an inked comic page. The bones are right. The ink is too clinical, the world has no shadow, and the two hero objects (revolver, El Traje) are crude procedural blocks.

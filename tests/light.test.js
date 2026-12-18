@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { sdBox, lightFalloff, traceLight, sampleLight } from "../src/game/light.js";
+import { ROOM_BOXES, SHADOW_BOXES } from "../src/scene/hotel.js";
+test("signed box distance is negative inside and positive outside", () => {
+  assert.equal(sdBox(0,0,0,0,0,0,1,1,1), -1);
+  assert.equal(sdBox(3,0,0,0,0,0,1,1,1), 2);
+});
+test("point light range tapers to zero and is monotonic", () => {
+  assert.equal(lightFalloff(0,10), 1);
+  assert.ok(lightFalloff(2,10)>lightFalloff(5,10));
+  assert.ok(lightFalloff(8,10)>lightFalloff(9,10));
+  assert.equal(lightFalloff(10,10), 0);
+  assert.equal(lightFalloff(11,10), 0);
+});
+test("solid cover blocks a ray while an open lane stays lit", () => {
+  const box = [[0,1,3,1,1,.5]];
+  assert.equal(traceLight(0,1,0,0,0,1,7,null,box), 0);
+  assert.equal(traceLight(4,1,0,0,0,1,7,null,box), 1);
+});
+test("the strongest visible light wins and supplies a direction", () => {
+  const lamps = [[0,1,2,10],[4,1,0,10]], out = [];
+  const bright = sampleLight(0,1,0,null,out,lamps,[]);
+  assert.equal(bright, lightFalloff(2,10));
+  assert.deepEqual(out, [0,0,1,bright]);
+  const shaded = sampleLight(0,1,0,null,out,lamps,[[0,1,1,.3,.5,.2]]);
+  assert.ok(shaded<bright);
+  assert.deepEqual(out,[1,0,0,shaded]);
+});
+test("actor proxy only casts shadows when provided", () => {
+  const lamps=[[0,1,5,10]], actor=[0,1,2,.4,1,.4];
+  assert.ok(sampleLight(0,1,0,null,null,lamps,[])>0);
+  assert.equal(sampleLight(0,1,0,actor,null,lamps,[]),0);
+});
+test("authored room threshold blocks the walls but leaves an open doorway", () => {
+  assert.ok(ROOM_BOXES.length>0 && SHADOW_BOXES.length>=ROOM_BOXES.length);
+  assert.equal(traceLight(3,1.6,2,0,0,1,4),0);
+  assert.ok(traceLight(0,1.6,2,0,0,1,4)>.9);
+});

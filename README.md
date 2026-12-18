@@ -2,13 +2,13 @@
 
 *(nombre provisional)*
 
-**FPS web noir.** Estética Sin City de papel blanco y tinta negra, un revólver de seis balas, la recarga como mecánica central y la sangre como el único color que existe.
+**FPS web noir.** Estética de novela negra: carbón, luces recortadas y contraste selectivo, un revólver de seis balas, la recarga como mecánica central y la sangre como el único color que existe.
 
-Un peso pesado en un duelo a muerte dentro de un callejón noir. Un solo revólver, seis recámaras. No eres un dios imparable: dos o tres tiros te matan. Ganas leyendo la pelea y dominando el ritmo de la recarga, no spameando el gatillo. La sangre es el único color del mundo, y se queda: pintas el callejón de rojo con la violencia.
+Un peso pesado en un duelo a muerte dentro de un hotel noir. Un solo revólver, seis recámaras. No eres un dios imparable: dos o tres tiros te matan. Ganas leyendo la pelea y dominando el ritmo de la recarga, no spameando el gatillo. La sangre es el único color del mundo, y se queda: pintas el escenario de rojo con la violencia.
 
 ## Estado
 
-Vertical slice en desarrollo activo. El concepto y el registro visual base están probados. El proyecto ya migró de prototipo de un solo archivo a una **estructura multi-archivo con build** (ES modules + esbuild), conservando el render y el *feel* exactamente iguales.
+Vertical slice en desarrollo activo. La primera fase del rediseño cambia la luz, el espacio y el arma; el combate y la recarga rítmica siguen siendo los del prototipo. Ver [fases y criterios de revisión](docs/REDESIGN_PHASES.md).
 
 ## Cómo jugar
 
@@ -36,7 +36,7 @@ La fuente vive en módulos ES bajo `src/` y `shaders/`; `index.html` se **genera
 ```bash
 npm install        # dev-deps: esbuild (+ Playwright ya está bajo .capture/)
 npm run build      # empaqueta src/main.js + shaders -> index.html autocontenido
-npm test           # tests unitarios (node:test): FSM de recarga + rayBox/hitscan
+npm test           # tests unitarios (node:test): FSM de recarga + rayBox/hitscan + iluminación
 npm run capture    # harness visual: renderiza en Edge+WebGPU y escribe PNGs a shots/
 ```
 
@@ -47,19 +47,19 @@ El `index.html` construido **se versiona** para que cualquiera (y el harness) lo
 - `src/config/constants.js` — **todas** las constantes de tuning (`T` + `ART`), en un solo lugar.
 - `src/renderer/` — matemáticas de matrices/vectores; el resto del boot de WebGPU, pipelines y pases (incluido el post de tinta a pantalla completa) vive en `src/main.js`.
 - `src/game/` — núcleos puros y testeables: `reload.js` (la FSM de recarga) y `rayBox.js` (ray-vs-AABB del hitscan y la LOS).
-- `shaders/` — los shaders WGSL como módulos `.js` de *template literals* que interpolan `ART`/`T` tal cual lo hacía el prototipo. El build los empaqueta; el WGSL final es idéntico.
+- `shaders/` — los shaders WGSL como módulos `.js` de *template literals* que interpolan `ART`/`T` tal cual lo hacía el prototipo. El build los empaqueta; el WGSL final refleja los módulos fuente.
 - `src/shell.html` — plantilla HTML (HUD, estilos) donde el build inyecta el bundle.
 - `tests/` — pruebas con el runner nativo de Node.
 
 ### Gate visual / regresión de WGSL
 
-`npm run capture` es la red de seguridad: conduce el juego real en Edge+WebGPU y guarda capturas en `shots/`. Un cambio de render que haga divergir las capturas de la línea base (callejón papel-blanco/tinta-negra, El Traje asomándose, el revólver visible, sin `PIPELINE_ERRORS`) indica una regresión.
+`npm run capture` es la red de seguridad: conduce el juego real en Edge+WebGPU y guarda capturas en `shots/`. Un cambio de render que haga divergir las capturas de la línea base (hotel oscuro, contraste focalizado, El Traje asomándose, el revólver visible, sin `PIPELINE_ERRORS`) indica una regresión.
 
 ## Stack técnico
 
 - **WebGPU** para todo el render.
-- **100% procedural**: sin motores (nada de Three.js/Babylon) y sin assets (ni texturas ni modelos). El blanco y negro es el *cheat code* de un render totalmente procedural.
-- **Sin dependencias en runtime**: esbuild y Playwright son solo de desarrollo. **Cero asignaciones de JS por frame.**
+- **100% procedural**: sin motores (nada de Three.js/Babylon) y sin assets (ni texturas ni modelos). Materiales, geometría y luces se generan en código.
+- **Sin dependencias en runtime**: esbuild y Playwright son solo de desarrollo. Los buffers de render y partículas se reutilizan.
 - Fuente multi-archivo (ES modules) que se construye a un único `index.html` autocontenido.
 
 ## Licencia

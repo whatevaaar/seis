@@ -15,6 +15,8 @@
 import { T, ART } from "./config/constants.js";
 import { V3, vcross, vnorm, vsub, m4id, m4mul, m4persp, m4ortho, m4look } from "./renderer/math.js";
 import { rayBox } from "./game/rayBox.js";
+import { sampleLight } from "./game/light.js";
+import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight } from "./scene/hotel.js";
 import {
   createGun, firstEmpty,
   startReload as rlStartReload, cancelReload as rlCancelReload,
@@ -22,7 +24,6 @@ import {
 } from "./game/reload.js";
 import { worldWGSL } from "../shaders/world.js";
 import { shadowWGSL } from "../shaders/shadow.js";
-import { trajeOutlineWGSL } from "../shaders/trajeOutline.js";
 import { bloodWGSL } from "../shaders/blood.js";
 import { sparkWGSL } from "../shaders/spark.js";
 import { gunWGSL } from "../shaders/gun.js";
@@ -77,7 +78,7 @@ function updateDebugOverlay(){
   _dbgLines[6] ="world v   "+dbg.worldVerts+"  (tris "+((dbg.worldVerts/3)|0)+")";
   _dbgLines[7] ="blood/spk "+dbg.bloodInst+" / "+dbg.sparkInst+" inst";
   _dbgLines[8] ="canvas    "+dbg.cw+" x "+dbg.ch;
-  _dbgLines[9] ="light     amb=0.17  shadowFloor=0.015  NdL=max(dot(N,L),0)";
+  _dbgLines[9] ="light     ambient="+ART.AMBIENT+"  reach="+f(playerLight[3],2);
   _dbgLines[10]="loaded    "+gun.loaded+"/6   rl="+gun.rlPhase;
   _dbgLines[11]="depthReady="+(depthReady?"1":"0")+"  booted="+(booted?"1":"0");
   // ---- EL TRAJE live AI state (watch `aggressive` flip when you press R) ----
@@ -131,117 +132,94 @@ function box(x0,y0,z0,x1,y1,z1,mat,collide=true,blood=true){
   if(collide)colliders.push({min:[x0,y0,z0],max:[x1,y1,z1],mat,blood});
 }
 
-/* ---- the alley: a long corridor with walls, a floor, and cover geometry ---- */
-const AW=7.0;         // half-width of alley
-const AL=60.0;        // length (z from -4 .. AL)
-// floor
-box(-AW,-0.2,-4, AW,0, AL, 0, true, true);
-// side walls (tall, hard shadow casters)
-box(-AW-0.6,0,-4, -AW,9, AL, 1, true, true);
-box( AW,0,-4,  AW+0.6,9, AL, 1, true, true);
-// back wall + far wall (close the box)
-box(-AW-0.6,0,-4.6, AW+0.6,9,-4, 1, true, true);
-box(-AW-0.6,0,AL, AW+0.6,9,AL+0.6, 1, true, true);
-// a few ceiling beams for dramatic hard shadow stripes (thin, high). SPARSE: every
-// 12u so they read as clean rhythmic bars, not a busy comb across the ceiling.
-for(let z=4;z<AL;z+=12){ box(-AW,8.2,z, AW,8.6,z+0.5, 1, false, true); }
+/* ---- hotel: closed architecture, authored rooms and cover geometry ---- */
+const AW=HOTEL.halfWidth, AL=HOTEL.length, HT=HOTEL.height;
+// Close the hotel architecture: a real ceiling, warmer scale, no bright void.
+box(-AW,-0.2,-4,AW,0,AL,0,true,true);
+box(-AW-0.6,0,-4,-AW,HT,AL,1,true,true);
+box(AW,0,-4,AW+0.6,HT,AL,1,true,true);
+box(-AW-0.6,0,-4.6,AW+0.6,HT,-4,1,true,true);
+box(-AW-0.6,0,AL,AW+0.6,HT,AL+0.6,1,true,true);
+box(-AW,HT,-4,AW,HT+0.3,AL,1,true,true);
+for(const b of ROOM_BOXES) box(...b,true,true);
 
-// ---- COVER: columns / doorframes / crates / overturned tables ----
-// pillars (break LOS down the corridor), alternating sides
-const coverSpots=[
-  // [x, z, type]
-  [-3.2, 8, "pillar"], [ 3.0, 13, "pillar"],
-  [ 1.0, 20, "crate"], [-2.4, 22, "table"],
-  [-4.0, 27, "pillar"], [ 3.4, 30, "crate"],
-  [ 0.4, 36, "table"], [-1.8, 40, "crate"],
-  [ 3.0, 45, "pillar"], [-3.4, 48, "crate"],
-];
-for(const [x,z,ty] of coverSpots){
+// Cover geometry and authored shadow proxies share the same level data.
+for(const [x,z,ty] of COVER_SPOTS){
   if(ty==="pillar"){
-    box(x-0.45,0,z-0.45, x+0.45,6.5,z+0.45, 3, true, true);         // column
-    box(x-0.7,6.5,z-0.7, x+0.7,7.0,z+0.7, 3, true, true);          // capital
-    box(x-0.7,0,z-0.7, x+0.7,0.35,z+0.7, 3, true, true);          // base
+    box(x-.45,0,z-.45,x+.45,HT,z+.45,3,true,true);
+    box(x-.60,HT-.28,z-.60,x+.60,HT,z+.60,8,false,true);
+    box(x-.58,0,z-.58,x+.58,.24,z+.58,8,false,true);
   } else if(ty==="crate"){
-    const h=1.1+((x*z)%5)*0.08;
-    box(x-0.65,0,z-0.65, x+0.65,h,z+0.65, 2, true, true);
-    // a smaller stacked crate for silhouette interest
-    box(x-0.35,h,z-0.1, x+0.45,h+0.75,z+0.55, 2, true, true);
-  } else { // overturned table
-    box(x-1.0,0,z-0.15, x+1.0,1.25,z+0.15, 2, true, true);          // table top on edge
-    box(x-0.95,0,z-0.12, x-0.75,0.5,z+0.4, 2, true, true);          // leg
-    box(x+0.75,0,z-0.12, x+0.95,0.5,z+0.4, 2, true, true);          // leg
+    const h=crateHeight(x,z);
+    box(x-.65,0,z-.65,x+.65,h,z+.65,2,true,true);
+    box(x-.35,h,z-.10,x+.45,h+.75,z+.55,2,true,true);
+    // broad wood straps, not a wireframe
+    for(const dx of [-.48,.48])box(x+dx-.045,.07,z-.67,x+dx+.045,h-.05,z-.646,8,false,true);
+  } else {
+    box(x-1,0,z-.15,x+1,1.25,z+.15,8,true,true);
+    box(x-.95,0,z-.12,x-.75,.5,z+.4,8,true,true);
+    box(x+.75,0,z-.12,x+.95,.5,z+.4,8,true,true);
   }
 }
 
-/* ---- NOIR SET-DRESSING (SIMPLIFIED for MOTION LEGIBILITY): the previous pass
-   packed the midground with window frames, drainpipes, fire-escape rails, signs and
-   moldings — in stills it read as "detail", but in motion it was clutter that buried
-   the gun and the enemy. We now favour a FEW BOLD Sin-City masses + clean contours:
-   one crisp baseboard + one crown line per wall (the long horizontal ink that gives
-   the corridor depth), a sparse set of tall doorway-recesses as rhythm, and the hard
-   white skylight band overhead. Everything else that competed is removed. All of this
-   is DECORATION only (collide=false) — it never changes movement / LOS / feel.
-   ------------------------------------------------------------------------ */
-// ONE baseboard + ONE crown line per wall — the long horizontal ink lines that give
-// the alley clean perspective depth without crowding the eye-level band.
-for(const sx of [-1,1]){
-  const wx = sx>0 ? AW : -AW;              // inner wall face
-  box(wx-sx*0.12,0.0,-4,  wx, 0.30, AL, 1, false, true);   // baseboard (floor line)
-  box(wx-sx*0.12,7.7,-4,  wx, 8.0, AL, 1, false, true);    // crown (ceiling line)
+// Wall-mounted pieces use sorted x bounds (the old left/right decoration used
+// inverted boxes on one side). They sit against walls, outside the main lanes.
+function wallPiece(side,depth,y0,y1,z0,z1,mat){
+  const x=side*AW, x2=x-side*depth;
+  box(Math.min(x,x2),y0,z0,Math.max(x,x2),y1,z1,mat,false,true);
 }
-// sparse TALL DOORWAY RECESSES set into the walls — big simple dark rectangles that
-// give the corridor rhythm & depth cues (where am I) without fine mullion clutter.
-for(let z=10; z<AL-6; z+=16){
-  for(const sx of [-1,1]){
-    const wx = sx>0 ? AW : -AW;
-    box(wx-sx*0.10, 0.0, z-0.9, wx, 4.4, z+0.9, 1, false, true);   // one bold door shape
-  }
+for(const side of [-1,1]){
+  wallPiece(side,.10,0,.24,-4,AL,8);
+  wallPiece(side,.07,.96,1.04,-4,AL,8);
+  wallPiece(side,.12,HT-.18,HT,-4,AL,8);
 }
-// HARD WHITE SKYLIGHT strip down the ceiling center — a bright paper light source &
-// clean navigational "spine" overhead. Kept: it reads as a calm bright band, not clutter.
-for(let z=0; z<AL; z+=5){ box(-1.4,8.55,z+0.4, 1.4,8.7,z+3.2, 3, false, true); }
-// a FEW bold debris chunks near cover (one simple mass each — no fiddly slivers).
-const debrisSpots=[[-3.0,25],[2.8,33],[-1.2,41]];
-for(const [dx,dz] of debrisSpots){
-  const h=0.45+((dx*7+dz)%3)*0.14;
-  box(dx-0.45,0,dz-0.35, dx+0.4,h,dz+0.4, 2, false, true);          // one clean chunk
+// Deliberately asymmetric rooms and guest doors. No UI-like repeating outlines.
+for(const [side,z] of [[-1,1.2],[1,6.3],[-1,12.1],[1,19.1],[-1,29.0],[1,43.3],[-1,49.5]]){
+  wallPiece(side,.12,.04,2.75,z-.73,z+.73,8);
+  wallPiece(side,.16,.05,2.80,z-.84,z-.72,8);
+  wallPiece(side,.16,.05,2.80,z+.72,z+.84,8);
+  wallPiece(side,.16,2.72,2.85,z-.84,z+.84,8);
+  wallPiece(side,.18,1.03,1.10,z+.45,z+.52,9);
+  wallPiece(side,.18,1.85,1.98,z-.14,z+.14,9);
 }
+// Windows with shutters and narrow pale highlights; fixtures are sparse and
+// motivated. Decorative blind bars are not precise SDF casters in this slice.
+for(const [side,z] of [[-1,1.1],[1,10.2],[-1,23.8],[1,36.0]]){
+  // mount the window offset from the nearest door
+  const zz=z+2.0;
+  wallPiece(side,.04,1.45,3.50,zz-.95,zz+.95,6);
+  for(let y=1.51;y<3.5;y+=.22)wallPiece(side,.16,y,y+.13,zz-1.02,zz+1.02,8);
+  wallPiece(side,.20,1.37,1.49,zz-1.09,zz+1.09,8);
+  wallPiece(side,.20,3.50,3.63,zz-1.09,zz+1.09,8);
+  // wall radiator with simple ribs
+  for(let n=0;n<8;n++)wallPiece(side,.23,.19,.89,zz-.77+n*.19,zz-.66+n*.19,9);
+  wallPiece(side,.28,.18,.27,zz-.85,zz+.76,9);
+  wallPiece(side,.28,.79,.88,zz-.85,zz+.76,9);
+}
+// Entry trim: a deliberate dark threshold framing the second room.
+for(const x of [-1.55,1.55])box(x-.09,0,3.82,x+.09,2.75,4.42,8,false,true);
+box(-1.64,2.68,3.82,1.64,2.80,4.42,8,false,true);
 
-// ===========================================================================
-// THE MOTIVATED KEY LIGHT — its VISIBLE SOURCE. matId 6 = pure blown-white
-// emitter (the world shader forces it to paper-white, bypassing all shading, so
-// the eye instantly reads WHERE the light comes from). This is the fixture whose
-// POSITION the SDF shadow march obeys (ART.KEY_POS ~= (0, 2.4, 57.5), low & at the
-// far end), so every pillar / cover / El Traje shadow radiates back toward the
-// camera, AWAY from this one source. Placed LOW & down-alley => long raking
-// shadows the design wants. All decoration (collide=false, blood=false): it never
-// changes movement / LOS / feel. ONE shadow-casting key — the other ceiling lamps
-// & skylight stay bright-but-passive (they do NOT drive the SDF march).
-const KFZ = AL - 2.5;                 // far end of the corridor (z ~= 57.5)
-// a BIG bright DOORWAY/WINDOW glare filling the far wall: the dominant source,
-// unmistakable straight down the alley. Bottom near the floor, rising past
-// mid-height — tall & wide so it reads as a blazing open doorway (and so it is NOT
-// fully hidden behind down-alley cover / El Traje). It sits LOW enough (and the SDF
-// KEY_POS lower still) to motivate the LONG raking shadows.
-box(-3.2, 0.1, KFZ, 3.2, 5.6, KFZ+0.35, 6, false, false);
-// a low-hung work-lamp box just in front of it, at the key's exact height, so the
-// low point-source reads in 3D (a bright lamp hovering at chest/door height).
-box(-1.0, 1.9, KFZ-0.7, 1.0, 3.0, KFZ-0.3, 6, false, false);
+// Small scene-specific details: reception ledger, desk drawers, telephone.
+box(3.79,.94,8.83,5.28,1.04,11.36,8,false,true);
+for(let y=.20;y<.9;y+=.23)box(3.81,y,9.03,3.87,y+.12,11.15,8,false,true);
+box(4.02,1.04,9.42,4.42,1.13,10.00,9,false,true);
+box(4.07,1.13,9.48,4.38,1.19,9.91,9,false,true);
+box(4.65,1.04,10.1,5.0,1.075,10.55,1,false,true);
 
-// ---- THE FILL LIGHTS' VISIBLE FIXTURES (motivated multi-light rig) ----
-// Each shorter-range fill light in ART.LIGHTS gets a small blown-white ceiling lamp
-// (matId 6) at its position so the viewer reads WHERE each pool of visibility comes
-// from. The hero doorway (last light) is the big glare above; these are the hung
-// lamps that keep the navigable floor WHITE. Decoration only (no collide / no blood).
-for(let li=0; li<ART.LIGHTS.length; li++){
-  if(li===ART.HERO_LIGHT_IDX) continue;         // hero = the doorway glare already built
-  const [lx,ly,lz] = ART.LIGHTS[li];
-  // a small bright lamp housing hung at the light's position (a flat blown panel).
-  box(lx-0.55, ly-0.12, lz-0.45, lx+0.55, ly+0.05, lz+0.45, 6, false, false);
-  // a short stem up to the ceiling so it reads as a HUNG fixture, not a floating box.
-  box(lx-0.06, ly+0.05, lz-0.06, lx+0.06, 8.2, lz+0.06, 6, false, false);
+// A shuttered far opening motivates the long backlight. Dark frame around the
+// luminous panel, actual housing around each desk/sconce source.
+const KFZ=ART.LIGHTS[ART.HERO_LIGHT_IDX][2];
+box(-2.1,.10,KFZ,2.1,3.65,KFZ+.12,6,false,false);
+box(-2.2,3.6,KFZ-.1,2.2,3.8,KFZ+.2,8,false,true);
+for(let y=.55;y<3.5;y+=.46)box(-2.1,y,KFZ-.07,2.1,y+.12,KFZ+.015,8,false,true);
+for(let li=0;li<ART.LIGHTS.length;li++){
+  if(li===ART.HERO_LIGHT_IDX)continue;
+  const [lx,ly,lz]=ART.LIGHTS[li];
+  box(lx-.36,ly+.045,lz-.32,lx+.36,ly+.17,lz+.32,9,false,false);
+  box(lx-.25,ly-.04,lz-.22,lx+.25,ly+.05,lz+.22,6,false,false);
+  box(lx-.035,ly+.17,lz-.035,lx+.035,HT,lz+.035,9,false,false);
 }
-
 /* ---- the DUMMY: hatted noir silhouette placeholder for "El Traje" ---- */
 function makeDummy(x,z){
   const y0=0;
@@ -471,83 +449,19 @@ const trajeCover=[
    position, so El Traje's own cast shadow counts as cover too. Zero per-frame
    allocation: all scratch is module-level, reused on every call.
    =========================================================================== */
-// --- SDF occluders, mirrored from world.js mapScene() (cover masses, NOT the
-//     floor/walls — a raking light would otherwise self-occlude the whole floor).
-//     Each: [cx, cy, cz, hx, hy, hz]. Keep in lock-step with shaders/world.js.
-const LIT_BOXES = [
-  [-3.2, 3.25,  8.0, 0.70, 3.50, 0.70], // pillar
-  [ 3.0, 3.25, 13.0, 0.70, 3.50, 0.70], // pillar
-  [ 1.0, 0.95, 20.0, 0.65, 1.00, 0.65], // crate
-  [-2.4, 0.70, 22.0, 1.00, 0.70, 0.30], // table
-  [-4.0, 3.25, 27.0, 0.70, 3.50, 0.70], // pillar
-  [ 3.4, 0.95, 30.0, 0.65, 1.00, 0.65], // crate
-  [ 0.4, 0.70, 36.0, 1.00, 0.70, 0.30], // table
-  [-1.8, 0.95, 40.0, 0.65, 1.00, 0.65], // crate
-  [ 3.0, 3.25, 45.0, 0.70, 3.50, 0.70], // pillar
-  [-3.4, 0.95, 48.0, 0.65, 1.00, 0.65], // crate
-];
-const LIT_EPS    = ART.SHADOW_EPS;
-const LIT_BIAS   = ART.SHADOW_BIAS;
-const LIT_STEPS  = ART.SHADOW_STEPS|0;
-const LIT_MAXD   = ART.SHADOW_MAXDIST;
-const LIT_K      = ART.SHADOW_K;
-const LIT_SOFT   = ART.LIGHT_RANGE_SOFT;
-function _sdBox(px,py,pz, cx,cy,cz, hx,hy,hz){
-  const qx=Math.abs(px-cx)-hx, qy=Math.abs(py-cy)-hy, qz=Math.abs(pz-cz)-hz;
-  const mx=Math.max(qx,0), my=Math.max(qy,0), mz=Math.max(qz,0);
-  const outside=Math.sqrt(mx*mx+my*my+mz*mz);
-  const inside=Math.min(Math.max(qx,Math.max(qy,qz)),0);
-  return outside+inside;
-}
-function _litMapScene(px,py,pz){
-  let d=1e9;
-  for(let i=0;i<LIT_BOXES.length;i++){
-    const b=LIT_BOXES[i];
-    const dd=_sdBox(px,py,pz, b[0],b[1],b[2], b[3],b[4],b[5]);
-    if(dd<d) d=dd;
+// One shared sample function; the actor never shadows its own perception sample.
+const actorShadowBox=new Float32Array(6);
+const playerLight=new Float32Array(4);
+function litLevel(wx,wy,wz,ignoreActor=false,out=null){
+  let actor=null;
+  if(traje.alive&&!ignoreActor){
+    const h=(TRAJE_TOP-trajePose.crouch*.42)*.5;
+    actorShadowBox[0]=traje.x+traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+    actorShadowBox[1]=h; actorShadowBox[2]=traje.z;
+    actorShadowBox[3]=.34;actorShadowBox[4]=h;actorShadowBox[5]=.34;
+    actor=actorShadowBox;
   }
-  // DYNAMIC El Traje occluder (same as the shader's uniform-fed box)
-  if(traje.alive){
-    const th=TRAJE_TOP*0.5;
-    const _leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
-    const dd=_sdBox(px,py,pz, traje.x+_leanOff, th, traje.z, 0.34, Math.max(th,0.1), 0.34);
-    if(dd<d) d=dd;
-  }
-  return d;
-}
-// hard-shadow sphere-march toward one light; 1=lit, 0=blocked (mirrors keyShadow).
-function _litMarch(ox,oy,oz, dx,dy,dz, maxT){
-  let res=1.0;
-  let t=LIT_BIAS;
-  const lim=Math.min(maxT, LIT_MAXD);
-  for(let i=0;i<LIT_STEPS;i++){
-    if(t>lim) break;
-    const h=_litMapScene(ox+dx*t, oy+dy*t, oz+dz*t);
-    if(h<LIT_EPS) return 0.0;
-    res=Math.min(res, LIT_K*h/t);
-    t+=Math.min(Math.max(h,0.06),1.2);
-  }
-  return res<0?0:(res>1?1:res);
-}
-function litLevel(wx,wy,wz){
-  let anyReach=0.0;
-  const L=ART.LIGHTS;
-  for(let i=0;i<L.length;i++){
-    const lx=L[i][0], ly=L[i][1], lz=L[i][2], rng=L[i][3];
-    let tx=lx-wx, ty=ly-wy, tz=lz-wz;
-    const dist=Math.sqrt(tx*tx+ty*ty+tz*tz);
-    if(dist>rng) continue;                 // out of range => skip (cheap)
-    const inv=1.0/Math.max(dist,1e-4);
-    tx*=inv; ty*=inv; tz*=inv;
-    // soft range falloff (edge of the pool), identical to the shader
-    const a=rng*(1.0-LIT_SOFT), b=rng;
-    let s=(dist-a)/Math.max(b-a,1e-4); s=s<0?0:(s>1?1:s); s=s*s*(3-2*s);
-    const fall=1.0-s;
-    const vis=_litMarch(wx,wy,wz, tx,ty,tz, dist);
-    const reach=vis*fall;
-    if(reach>anyReach) anyReach=reach;
-  }
-  return anyReach;                          // 0 = full shadow, 1 = lit
+  return sampleLight(wx,wy,wz,actor,out);
 }
 // expose for the stealth follow-up pass + console probing / tests.
 if(typeof window!=="undefined"){ window.litLevel=litLevel; }
@@ -559,8 +473,8 @@ if(typeof window!=="undefined"){ window.litLevel=litLevel; }
    light to read as fully exposed). 0 = hidden in a black pool, 1 = fully lit.
    Zero per-frame allocation: pure math over the no-alloc litLevel().
    =========================================================================== */
-function exposureAt(wx,wy,wz){
-  const lit=litLevel(wx,wy,wz);               // 0..1 raw from the shared rig/SDF
+function exposureAt(wx,wy,wz,ignoreActor=false,out=null){
+  const lit=litLevel(wx,wy,wz,ignoreActor,out);               // 0..1 raw from the shared rig/SDF
   return Math.pow(lit, T.STEALTH_EXPOSE_GAMMA); // shaped exposure
 }
 // Map player exposure -> El Traje's ACCURACY multiplier: full in light = 1.0,
@@ -657,12 +571,12 @@ function updateTraje(dt){
   if(traje.flinch>0)traje.flinch=Math.max(0,traje.flinch-dt/T.TRAJE_FLINCH_TIME);
   // ---- SHADOW = STEALTH: per-frame exposure for BOTH sides (0=hidden,1=lit) ----
   // Player exposure (at chest) drives how well El Traje can acquire + hit you.
-  player.exposure = exposureAt(player.pos[0], T.STEALTH_CHEST_Y, player.pos[2]);
+  player.exposure = exposureAt(player.pos[0], player.pos[1]-T.EYE_HEIGHT+T.STEALTH_CHEST_Y, player.pos[2],false,playerLight);
   // El Traje's OWN exposure (at his leaned chest) drives his stealth tells (rim/
   // cast-shadow dimming) — computed from the SAME lit rig so it mirrors the screen.
   {
     const _lo=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
-    traje.exposure = exposureAt(traje.x+_lo, TRAJE_EYE_Y, traje.z);
+    traje.exposure = exposureAt(traje.x+_lo, TRAJE_EYE_Y-trajePose.crouch*.42, traje.z,true);
   }
   // ---- the HEART: reload-punish trigger. One boolean. ----
   traje.aggressive = (gun.reloading || gun.loaded===0);
@@ -805,7 +719,7 @@ function resetTraje(){
 let device,ctx,fmt,depthTex,shadowTex,shadowView;
 // offscreen scene color target (the whole scene renders here first; the post pass
 // reads it and writes the inked result to the swapchain). rgba16float keeps the
-// over-exposed paper highlights + blood chroma intact before thresholding.
+// light values and blood chroma intact before the tonal post-processing.
 let sceneTex,sceneView;
 const SCENE_FMT="rgba16float";
 const SHADOW_SZ=2048;
@@ -816,6 +730,7 @@ async function boot(){
   try{adapter=await navigator.gpu.requestAdapter({powerPreference:"high-performance"});}catch(e){}
   if(!adapter){fail("Sin adaptador WebGPU. Activa la aceleración por hardware / actualiza los drivers de la GPU.");return false;}
   device=await adapter.requestDevice();
+  device.addEventListener("uncapturederror", e=>console.error("WEBGPU:", e.error.message));
   device.lost.then(info=>{if(info.reason!=="destroyed")fail("Dispositivo GPU perdido: "+info.message);});
   ctx=cvs.getContext("webgpu");
   fmt=navigator.gpu.getPreferredCanvasFormat();
@@ -836,7 +751,7 @@ const shadowData=new Float32Array(16);
 /* ---------------------------------------------------------------------------
    PIPELINES
    ------------------------------------------------------------------------ */
-let worldPipe,trajeOutlinePipe,shadowPipe,bloodPipe,sparkPipe,gunPipe,gunOutlinePipe,postPipe;
+let worldPipe,shadowPipe,bloodPipe,sparkPipe,gunPipe,postPipe;
 let worldBG,shadowBG,gunBG,sampComp;
 let postBG,postBGL,sampLin;
 let gunUBO;
@@ -844,8 +759,8 @@ let gunUBO;
 function buildPipelines(){
   uboScene=device.createBuffer({size:SCENE_FLOATS*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   uboShadow=device.createBuffer({size:16*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-  // two 256-aligned slices: [0]=body params (outline=0), [256]=outline params (=1)
-  gunUBO=device.createBuffer({size:512,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  // aligned uniform slice for the viewmodel transform and sampled light.
+  gunUBO=device.createBuffer({size:256,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   postUBO=device.createBuffer({size:4*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 
   worldVB=device.createBuffer({size:worldVerts.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
@@ -871,7 +786,6 @@ function buildPipelines(){
   shadowView=shadowTex.createView();
 
   const worldMod=device.createShaderModule({code:worldWGSL});
-  const trajeOutlineMod=device.createShaderModule({code:trajeOutlineWGSL});
   const shadowMod=device.createShaderModule({code:shadowWGSL});
   const bloodMod=device.createShaderModule({code:bloodWGSL});
   const sparkMod=device.createShaderModule({code:sparkWGSL});
@@ -893,19 +807,6 @@ function buildPipelines(){
     ]}]},
     fragment:{module:worldMod,entryPoint:"fs",targets:[{format:SCENE_FMT}]},
     primitive:{topology:"triangle-list",cullMode:"back"},
-    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
-  });
-
-  // ---- El Traje outline shell pipeline (front-face culled, pushed hull) ----
-  trajeOutlinePipe=device.createRenderPipeline({
-    layout:device.createPipelineLayout({bindGroupLayouts:[worldBGL]}),
-    vertex:{module:trajeOutlineMod,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[
-      {shaderLocation:0,offset:0,format:"float32x3"},
-      {shaderLocation:1,offset:12,format:"float32x3"},
-      {shaderLocation:2,offset:24,format:"float32"},
-    ]}]},
-    fragment:{module:trajeOutlineMod,entryPoint:"fs",targets:[{format:SCENE_FMT}]},
-    primitive:{topology:"triangle-list",cullMode:"front"},
     depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
   });
 
@@ -957,8 +858,7 @@ function buildPipelines(){
     {binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,
      buffer:{type:"uniform",hasDynamicOffset:true}}]});
   // Gun draws LAST, straight to the SWAPCHAIN (after the ink post pass), so the
-  // player's anchor is a crisp black-ink revolver with a clean white rim that the
-  // fullscreen threshold/blur can never wash away or merge into black cover.
+  // viewmodel has an independent material response to sampled scene light.
   gunPipe=device.createRenderPipeline({
     layout:device.createPipelineLayout({bindGroupLayouts:[gunBGL]}),
     vertex:{module:gunMod,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[
@@ -970,20 +870,6 @@ function buildPipelines(){
     primitive:{topology:"triangle-list",cullMode:"back"},
     depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
   });
-  // OUTLINE shell: same mesh pushed out along normals, FRONT-face culled so only
-  // the expanded back shell shows — a guaranteed clean white border on every side.
-  gunOutlinePipe=device.createRenderPipeline({
-    layout:device.createPipelineLayout({bindGroupLayouts:[gunBGL]}),
-    vertex:{module:gunMod,entryPoint:"vs",buffers:[{arrayStride:7*4,attributes:[
-      {shaderLocation:0,offset:0,format:"float32x3"},
-      {shaderLocation:1,offset:12,format:"float32x3"},
-      {shaderLocation:2,offset:24,format:"float32"},
-    ]}]},
-    fragment:{module:gunMod,entryPoint:"fs",targets:[{format:fmt}]},
-    primitive:{topology:"triangle-list",cullMode:"front"},
-    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
-  });
-
   // ---- post-process pipeline (fullscreen ink pass -> swapchain) ----
   postBGL=device.createBindGroupLayout({entries:[
     {binding:0,visibility:GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},
@@ -1161,44 +1047,80 @@ function gcyl(cx,cy,z0,z1,rad,n,mat,capMat){
   }
 }
 
-// ===== REAL REVOLVER (held low-right, canted; points -z into the scene) ==========
-// (1) LONG BARREL BAR with a top strap — a confident long dark bar forward.
-gbox(-0.045,-0.015,-1.00, 0.045,0.065,-0.34, 10);   // barrel (long)
-gbox(-0.055, 0.045,-1.00, 0.055,0.085,-0.34, 10);   // top strap / rib
-// (1b) WHITE RAKING HIGHLIGHT down the TOP of the barrel — one hard thin white stroke
-//      = instant metal + weight. A NARROW bright quad inset on the top strap so the
-//      black barrel edges still frame it (reads as a glint on dark metal, not a slab).
-gquad([-0.012,0.087,-0.97],[0.012,0.087,-0.97],[0.012,0.087,-0.38],[-0.012,0.087,-0.38], 0,1,0, 15);
-// front sight nub
-gbox(-0.012,0.085,-1.00, 0.012,0.12,-0.95, 10);
-// (2) THE FAT ROUND CYLINDER / DRUM (the game's core mechanic — must read). A
-//     faceted prism, wider than the frame; 6 chamber dots sit around its front face.
-const DRUM_CX=0.0, DRUM_CY=0.0, DRUM_R=0.135;
-gcyl(DRUM_CX,DRUM_CY, -0.34,-0.04, DRUM_R, 12, 11, 11);
-// six chamber dots arranged in a ring on the REAR face of the drum (z=-0.03), the
-// face the player actually sees from behind the gun — so the 6-chamber loaded/empty
-// readout reads IN-WORLD (loaded = filled dot, empty = dark hole). Mirrors the HUD.
+// Tapered low-poly segment helper for the grip, sleeves and articulated fingers.
+function gSegment(a,b,r0,r1,n,mat){
+  const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=Math.hypot(dx,dy,dz);
+  const w=[dx/len,dy/len,dz/len],ref=Math.abs(w[1])>.9?[1,0,0]:[0,1,0];
+  const u=[ref[1]*w[2]-ref[2]*w[1],ref[2]*w[0]-ref[0]*w[2],ref[0]*w[1]-ref[1]*w[0]];
+  const ul=Math.hypot(...u);for(let k=0;k<3;k++)u[k]/=ul;
+  const v=[w[1]*u[2]-w[2]*u[1],w[2]*u[0]-w[0]*u[2],w[0]*u[1]-w[1]*u[0]];
+  const ring=(c,r,t)=>c.map((x,k)=>x+r*(u[k]*Math.cos(t)+v[k]*Math.sin(t)));
+  for(let j=0;j<n;j++){
+    const t=j*2*Math.PI/n,t2=(j+1)*2*Math.PI/n,mid=(t+t2)*.5;
+    const normal=u.map((x,k)=>x*Math.cos(mid)+v[k]*Math.sin(mid));
+    const A=ring(a,r0,t),B=ring(a,r0,t2),C=ring(b,r1,t2),D=ring(b,r1,t);
+    gpush(A,B,C,D,...normal,mat);
+    gpush(a,B,A,a,-w[0],-w[1],-w[2],mat);gpush(b,D,C,b,...w,mat);
+  }
+}
+// Sculpted dark-steel revolver. Broad readable outline from geometry and light,
+// not a white shell. Cylinder actually changes position during the reload pose.
+gcyl(0,.025,-1.0,-.34,.057,10,10,10);
+gbox(-.039,.063,-.97,.039,.091,-.33,10);
+gquad([-.012,.092,-.96],[.012,.092,-.96],[.012,.092,-.36],[-.012,.092,-.36],0,1,0,15);
+gbox(-.014,.092,-.98,.014,.122,-.93,10);
+const DRUM_CX=0,DRUM_CY=0,DRUM_R=.14;
+const drumStart=gunBase.length;
+gcyl(0,0,-.34,-.04,DRUM_R,16,11,11);
 const chamberFaceIdx=[];
 for(let i=0;i<6;i++){
-  const a=(i/6)*Math.PI*2 + Math.PI/6;
-  const cxp=DRUM_CX+Math.cos(a)*0.078, cyp=DRUM_CY+Math.sin(a)*0.078;
+  const a=i*Math.PI/3+Math.PI/6,cx=Math.cos(a)*.080,cy=Math.sin(a)*.080;
+  gcyl(cx,cy,-.039,-.034,.034,8,10,10);
   const before=gunBase.length;
-  // a small round-ish dot (quad) on the rear face: loaded (filled) vs empty flips mat.
-  const s=0.030;
-  gquad([cxp-s,cyp-s,-0.028],[cxp+s,cyp-s,-0.028],[cxp+s,cyp+s,-0.028],[cxp-s,cyp+s,-0.028], 0,0,1, 12, i);
+  for(let j=0;j<8;j++){
+    const t=j*Math.PI/4,t2=(j+1)*Math.PI/4,r=.025,z=-.031;
+    gquad([cx,cy,z],[cx+Math.cos(t)*r,cy+Math.sin(t)*r,z],
+      [cx+Math.cos(t2)*r,cy+Math.sin(t2)*r,z],[cx,cy,z],0,0,1,12,i);
+  }
   chamberFaceIdx.push([before,gunBase.length]);
 }
-// (3) FRAME / top-strap block tying barrel to grip; (3b) TRIGGER GUARD loop.
-gbox(-0.05,-0.10,-0.06, 0.05,0.09, 0.10, 10);        // frame body behind the drum
-gbox(-0.045,-0.20,0.02, 0.045,-0.10,0.14, 10);       // trigger-guard front bar
-gbox(-0.02,-0.17,0.00, 0.02,-0.08,0.04, 10);         // trigger
-// (4) CURVED GRIP angling DOWN-BACK (a few stacked slabs sweeping back = the curve).
-gbox(-0.055,-0.30,0.10, 0.055,-0.06,0.22, 14);       // grip upper
-gbox(-0.05,-0.46,0.17, 0.05,-0.28,0.30, 14);         // grip mid (swept back)
-gbox(-0.045,-0.58,0.24, 0.045,-0.44,0.36, 14);       // grip base (further back = curve)
-// (5) HAMMER SPUR at the back, raised up (the cocked read).
-gbox(-0.022,0.07,0.08, 0.022,0.20,0.15, 10);         // hammer body
-gquad([-0.022,0.20,0.10],[0.022,0.20,0.10],[0.022,0.15,0.18],[-0.022,0.15,0.18], 0,0.6,0.8, 10); // spur tip
+const drumEnd=gunBase.length;
+const drumHome=gunBase.slice(drumStart,drumEnd).map(g=>g.p.slice());
+// Beveled frame and a slim guard silhouette.
+gbox(-.047,-.10,-.065,.047,.082,.12,10);
+gSegment([0,-.10,-.04],[0,-.20,.025],.026,.025,6,10);
+gSegment([0,-.20,.025],[0,-.19,.145],.023,.023,6,10);
+gSegment([0,-.19,.145],[0,-.08,.17],.022,.025,6,10);
+gSegment([0,-.08,.035],[0,-.153,.018],.014,.011,5,10);
+gSegment([0,-.10,.12],[0,-.46,.32],.072,.060,8,14);
+gSegment([0,.06,.105],[0,.16,.165],.028,.021,6,10);
+// Right hand: palm, four wrapped fingers, thumb and dark cuff. Intentionally
+// chunky low-poly silhouette with individual form, rather than a mitten cube.
+gSegment([.054,-.22,.22],[.065,-.43,.34],.095,.10,7,17);
+for(let k=0;k<4;k++){
+  const y=-.18-k*.067,z=.112+k*.045;
+  gSegment([.065,y,z+.08],[.055,y,z],.032,.031,6,17);
+  gSegment([.055,y,z],[-.027,y-.011,z-.012],.031,.027,6,17);
+  gSegment([-.027,y-.011,z-.012],[-.055,y-.023,z+.043],.026,.019,5,17);
+}
+gSegment([.09,-.27,.21],[.093,-.12,.11],.04,.032,6,17);
+gSegment([.093,-.12,.11],[.037,-.115,.071],.031,.022,6,17);
+gSegment([.07,-.43,.34],[.12,-.55,.40],.105,.11,8,19);
+gSegment([.12,-.54,.40],[.25,-.95,.55],.12,.16,8,18);
+// Support hand emerges into view only as the cylinder opens. It is a visual
+// first pass; a later gameplay phase will attach individual actions to FSM events.
+const supportStart=gunBase.length;
+gSegment([-.32,-.19,.10],[-.46,-.35,.24],.083,.098,7,17);
+for(let k=0;k<4;k++){
+  const z=.025+k*.045;
+  gSegment([-.36,-.15,z],[-.26,-.08,z],.027,.023,6,17);
+  gSegment([-.26,-.08,z],[-.22,-.02,z-.02],.023,.017,5,17);
+}
+gSegment([-.39,-.18,.175],[-.27,-.105,.19],.035,.025,6,17);
+gSegment([-.46,-.35,.24],[-.53,-.43,.30],.099,.105,8,19);
+gSegment([-.53,-.43,.30],[-.69,-.89,.53],.12,.155,8,18);
+const supportEnd=gunBase.length;
+const supportHome=gunBase.slice(supportStart,supportEnd).map(g=>g.p.slice());
 // (6) WHITE MUZZLE-FLASH STAR at the barrel tip (z=-1.02), scaled 0->1 on fire.
 const GUN_MUZZLE=[0.0, 0.03, -1.03];
 const gunFlashIdx=[];
@@ -1563,7 +1485,7 @@ function resetEncounter(){
   resetTraje();
   rlEl.style.display="none";
   syncCylHUD();
-  flashMsg("RECARGA EL CALLEJÓN",0.6,"#d4111a");
+  flashMsg("RECARGA EL HOTEL",0.6,"#d4111a");
 }
 
 /* ---------------------------------------------------------------------------
@@ -1762,19 +1684,19 @@ function render(dt){
   sceneData.set(viewProj,0);
   sceneData.set(lightVP,16);
   sceneData[32]=lightDir[0];sceneData[33]=lightDir[1];sceneData[34]=lightDir[2];sceneData[35]=0;
-  sceneData[36]=cam.eye[0];sceneData[37]=cam.eye[1];sceneData[38]=cam.eye[2];sceneData[39]=0;
+  sceneData[36]=cam.eye[0];sceneData[37]=cam.eye[1];sceneData[38]=cam.eye[2];sceneData[39]=gun.muzzle>0?1:0;
   // params.z = El Traje outline-shell normal push (world units). The world shader
   // ignores params.z for the body, so it only affects the figure's inverted-hull outline.
   // params.w = El Traje EXPOSURE (SHADOW=STEALTH): 0 he's in shadow (dim his rim/
   // cast-shadow tell, floored so the enemy is NEVER lost), 1 fully lit/readable.
-  sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=0.045;
+  sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=traje.muzzle>0?1:0;
   sceneData[43]=traje.alive?traje.exposure:1.0;
   // traje dynamic SDF: current leaned world x/z (feet y=0), top height, alive flag.
   // Lets the world-shader ray-march produce El Traje's REAL cast shadow on the floor.
   const _leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
   sceneData[44]=traje.x+_leanOff;
   sceneData[45]=traje.z;
-  sceneData[46]=traje.alive?TRAJE_TOP:0.0;
+  sceneData[46]=traje.alive?TRAJE_TOP-trajePose.crouch*.42:0.0;
   sceneData[47]=traje.alive?1.0:0.0;
   device.queue.writeBuffer(uboScene,0,sceneData);
   shadowData.set(lightVP,0);
@@ -1822,13 +1744,12 @@ function render(dt){
   }
 
   // 2) MAIN PASS (world + blood + sparks) -> OFFSCREEN scene color target.
-  // Clear to PAPER WHITE: anything the geometry doesn't cover reads as bright
-  // paper, not a dark void. (The post pass will keep it white.)
+  // Clear gaps to deep charcoal; the room itself carries the light.
   const texView=ctx.getCurrentTexture().createView();
   const depthView=depthTex.createView();
   {
     const pass=enc.beginRenderPass({
-      colorAttachments:[{view:sceneView,clearValue:{r:0.95,g:0.95,b:0.95,a:1},
+      colorAttachments:[{view:sceneView,clearValue:{r:0.025,g:0.025,b:0.025,a:0},
         loadOp:"clear",storeOp:"store"}],
       depthStencilAttachment:{view:depthView,depthClearValue:1,
         depthLoadOp:"clear",depthStoreOp:"store"}});
@@ -1837,15 +1758,9 @@ function render(dt){
     pass.setBindGroup(0,worldBG);
     pass.setVertexBuffer(0,worldVB);
     pass.draw(worldVertCount); dbg.drawCalls++; dbg.mainPassRan=1;
-    // El Traje: WHITE OUTLINE SHELL first (front-culled pushed hull) so the figure
-    // always carries a clean paper-white silhouette that pops from black cover...
+    // The figure is carved by the same positional illumination as the room;
+    // no emissive outline revealing a hidden silhouette.
     pass.setVertexBuffer(0,trajeVB);
-    if(traje.alive){
-      pass.setPipeline(trajeOutlinePipe);
-      pass.setBindGroup(0,worldBG);
-      pass.draw(TRAJE_V); dbg.drawCalls++;
-    }
-    // ...then the black-ink figure body on top (same world shader, mats 4/5).
     pass.setPipeline(worldPipe);
     pass.setBindGroup(0,worldBG);
     pass.draw(TRAJE_V); dbg.drawCalls++;
@@ -1874,9 +1789,8 @@ function render(dt){
   }
 
   // 3) POST PASS — the graphic-novel ink pass. Reads the offscreen scene color,
-  //    thresholds luminance to white paper / black ink with a halftone transition
-  //    band + print grain, preserves blood red, writes to the SWAPCHAIN.
-  // frame counter (integer) drives deterministic grain; wrapped to stay precise.
+  //    maps luminance into soft ink tones, adds restrained static grain and
+  //    preserves blood chroma before writing to the swapchain.
   postData[0]=dbg.frames%4096;
   postData[1]=1.0/cvs.width;
   postData[2]=1.0/cvs.height;
@@ -1893,8 +1807,7 @@ function render(dt){
   }
 
   // 4) GUN PASS — drawn LAST, straight onto the inked swapchain, so the revolver
-  //    is a crisp always-readable anchor (black ink body + clean white rim) that
-  //    the fullscreen ink threshold/blur can never wash away or merge into black.
+  //    has its own material response under the same local light sample.
   //    Its own fresh depth guarantees it composites on top of the world.
   {
     const pass=enc.beginRenderPass({
@@ -1902,11 +1815,6 @@ function render(dt){
       depthStencilAttachment:{view:depthView,depthClearValue:1,
         depthLoadOp:"clear",depthStoreOp:"store"}});
     pass.setVertexBuffer(0,gunVB);
-    // 4a) WHITE OUTLINE SHELL (uniform slice @256, outline=1, front-face culled)
-    pass.setPipeline(gunOutlinePipe);
-    pass.setBindGroup(0,gunBG,[256]);
-    pass.draw(GUN_V); dbg.drawCalls++;
-    // 4b) BLACK-INK BODY on top (uniform slice @0, outline=0, back-face culled)
     pass.setPipeline(gunPipe);
     pass.setBindGroup(0,gunBG,[0]);
     pass.draw(GUN_V); dbg.drawCalls++;
@@ -1933,6 +1841,15 @@ function updateGun(){
     const mat=gun.chambers[i]?12:13;
     for(let v=a;v<b;v++)gunBase[v].m=mat;
   }
+  const open=gun.cylOpen;
+  for(let i=drumStart;i<drumEnd;i++){
+    const p=drumHome[i-drumStart],g=gunBase[i].p;
+    g[0]=p[0]-.235*open; g[1]=p[1]-.015*open;g[2]=p[2];
+  }
+  for(let i=supportStart;i<supportEnd;i++){
+    const p=supportHome[i-supportStart],g=gunBase[i].p;
+    g[0]=p[0]-.32*(1-open);g[1]=p[1]-1.8*(1-open);g[2]=p[2];
+  }
   // scale the WHITE MUZZLE-FLASH STAR: full on the fire frame(s), collapsed to a point
   // (invisible) otherwise. Hard on/off => a 1-2 frame action mark. No allocation.
   {
@@ -1958,13 +1875,13 @@ function updateGun(){
   // filling the screen. A base yaw cant angles the barrel across the frame (classic
   // FPS ready pose) so recoil (barrel rises) reads against the frame.
   m4id(gunModel);
-  const GS=0.55;                               // overall gun scale (mesh is ~1.6u long)
+  const GS=0.44;                               // overall gun scale (mesh is ~1.6u long)
   // place: x right, y down, z forward (negative). Sits low-right, barrel down-alley.
   // py raised so the fat cylinder/drum (the hero detail) clears the bottom of frame.
-  const px= 0.17 + player.weaponSwayX*0.5;
-  const py= -0.15 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
+  const px= 0.18 + player.weaponSwayX*0.5;
+  const py= -0.16 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
             - player.weaponSwayY*0.4;
-  const pz= -0.42 + player.weaponRise*0.3;
+  const pz= -0.49 + player.weaponRise*0.3;
   // apply a little pitch from recoil to tilt the muzzle up
   const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3;
   const ct=Math.cos(-tilt),st=Math.sin(-tilt);
@@ -1984,14 +1901,16 @@ function updateGun(){
 
   gunData.set(gunMVP,0);
   gunData.set(gunModel,16);
-  gunData[32]=lightDir[0];gunData[33]=lightDir[1];gunData[34]=lightDir[2];gunData[35]=0;
-  gunData[36]=timeAcc;
-  // BODY slice @0: outline=0
-  gunData[37]=0.0; gunData[38]=0.0;
+  // Sample at the player's actual height, use the same strongest light as stealth.
+  litLevel(player.pos[0],player.pos[1],player.pos[2],false,playerLight);
+  const lx=playerLight[0],ly=playerLight[1],lz=playerLight[2];
+  gunData[32]=lx*cam.right[0]+ly*cam.right[1]+lz*cam.right[2];
+  gunData[33]=lx*cam.up[0]+ly*cam.up[1]+lz*cam.up[2];
+  gunData[34]=-(lx*cam.fwd[0]+ly*cam.fwd[1]+lz*cam.fwd[2]);
+  gunData[35]=playerLight[3];
+  gunData[36]=timeAcc;gunData[37]=0;gunData[38]=0;
+  gunData[39]=gun.muzzle>0?1:0;
   device.queue.writeBuffer(gunUBO,0,gunData);
-  // OUTLINE slice @256: outline=1, push amount (local units) for the white shell
-  gunData[37]=1.0; gunData[38]=0.012;
-  device.queue.writeBuffer(gunUBO,256,gunData);
 }
 
 /* ---------------------------------------------------------------------------
@@ -2035,11 +1954,11 @@ function updateStealthCue(dt){
   _stenSmooth+=(exp-_stenSmooth)*Math.min(1,8*dt); // ease toward current exposure
   const hidden=1-_stenSmooth;                      // 0 exposed .. 1 hidden
   // EDGE VIGNETTE: darkens the frame as you tuck into shadow (feel of being unseen).
-  stenEl.style.opacity=(hidden*0.9).toFixed(3);
+  stenEl.style.opacity=(hidden*0.22).toFixed(3);
   // STATE BADGE: three readable noir states. Color stays restrained (no garish green).
-  if(_stenSmooth<0.33){ stlblEl.textContent="OCULTO";    stlblEl.style.color="#8fb0c8"; }
+  if(_stenSmooth<0.33){ stlblEl.textContent="OCULTO";    stlblEl.style.color="#d0d0d0"; }
   else if(_stenSmooth<0.70){ stlblEl.textContent="EN SOMBRA"; stlblEl.style.color="#b9b9b9"; }
-  else { stlblEl.textContent="EXPUESTO"; stlblEl.style.color="#d4111a"; }   // exposed = danger red
+  else { stlblEl.textContent="EXPUESTO"; stlblEl.style.color="#ececec"; }   // exposed = bright neutral
   // badge is faintest when fully exposed-and-safe-looking; a touch brighter in shadow
   // or when the danger (EXPUESTO) state is active, so the player clocks the change.
   const danger=_stenSmooth>0.70?0.9:0.0;
