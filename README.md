@@ -8,7 +8,7 @@ Un peso pesado en un duelo a muerte dentro de un hotel noir. Un solo revólver, 
 
 ## Estado
 
-Vertical slice en desarrollo activo. La primera fase rediseña luz, espacio y arma; la segunda introduce la recarga manual, animada y sonora; la tercera convierte el duelo y la luz en sistemas de percepción, cobertura y sonido. La cuarta incorpora una primera escena con narrativa y salida; la quinta añade ajustes e instrumentación para calibrar el slice. Ver [fases y criterios de revisión](docs/REDESIGN_PHASES.md).
+Vertical slice en desarrollo activo. La primera fase rediseña luz, espacio y arma; la segunda introduce la recarga manual, animada y sonora; la tercera convierte el duelo y la luz en sistemas de percepción, cobertura y sonido. La cuarta incorpora narrativa, la quinta añade ajustes e instrumentación, la sexta mejora el gesto de recarga y la séptima transforma el hotel en una misión de cacería y extracción. Ver [fases y criterios de revisión](docs/REDESIGN_PHASES.md).
 
 ## Cómo jugar
 
@@ -18,14 +18,17 @@ Vertical slice en desarrollo activo. La primera fase rediseña luz, espacio y ar
 | Mirar | Ratón |
 | Disparar | Clic izquierdo |
 | Abrir o cerrar el tambor | `R` |
-| Manipular una bala | `D` → `S` → `W` (modo quieto) |
+| Manipular una bala | `→` → `↓` → `↑` (por defecto); `D` → `S` → `W` (modo quieto) |
 | Cerrar antes de terminar | Clic derecho o `R` |
-| Interactuar con interruptor, registro y salida | `E` |
+| Interactuar con interruptor, registro, munición y expediente | `E` |
+| Abrir la salida | Mantener `E` |
 | Correr | `Shift` |
 | Saltar | `Espacio` |
 | Reiniciar el encuentro | `Enter` |
 
-La recarga es una secuencia de tres comandos por bala: alinear, tomar, cargar. En el modo por defecto el personaje se planta en el sitio; la variante con flechas del menú permite caminar despacio con WASD. Un error obliga a corregir el paso, sin perder balas ya asentadas. Cierra incluso después de llenar las seis: disparar no funciona hasta que termine el cierre. La sombra reduce las pistas visuales, nunca cambia la secuencia; puedes activar la ayuda de contraste en el menú. Los sonidos procedurales confirman cada operación. Busca el interruptor en la pared de recepción: apaga o enciende la lámpara y cambia tanto la luz del arma como tu exposición. El Traje recuerda lo que ve y oye, busca un camino alrededor de los muebles y tiene su propio tambor de seis balas. El capítulo termina al derrotarlo y accionar la puerta del fondo. El registro de recepción es opcional; cada reinicio vuelve al punto de entrada y limpia flags transitorios. La última finalización y las preferencias se guardan localmente si el navegador lo permite. En el menú puedes ajustar volumen, sensibilidad, balanceo y destellos; la reducción visual no cambia el recoil del disparo ni las reglas de percepción.
+La recarga exige tres comandos por bala. Por defecto las flechas dejan caminar con WASD a velocidad limitada; la variante plantada usa WASD. La mirada queda bloqueada durante la manipulación, hasta cerrar con R o clic derecho. Un error retrasa el paso, no pierde las balas asentadas. Hay seis balas cargadas y seis de reserva; busca seis adicionales en el mueble de servicio. La sombra reduce las pistas visuales, nunca cambia la secuencia; activa la ayuda en el menú si la necesitas.
+
+El Traje patrulla, persigue lo que detecta y usa coberturas reales. Si oye tu recarga o te ve manipulando el tambor, se acerca. Tras el primer duelo, recupera el expediente del mostrador de servicio, a la derecha; la alarma atrae a otro hombre. Elige luchar o escapar por el lado opuesto; mantén E junto a la salida para abrirla. Las heridas no se regeneran y la reserva no se repone entre duelos. La luz y sus dos interruptores afectan exposición y detección. Enter reinicia toda la misión. El resultado, las preferencias y la última finalización se conservan localmente según corresponda.
 
 ## Cómo correr
 
@@ -59,7 +62,7 @@ El `index.html` construido **se versiona** para que cualquiera (y el harness) lo
 Abre la consola y ejecuta `window.__metrics()` para obtener el intento actual
 y hasta diez anteriores en esa sesión. Incluye aciertos, fallos, recargas
 parciales/completas/abortadas, errores, segundos de simulación en sombra/luz,
-contacto del enemigo, cambios de cobertura, resultado y tiempos de frame
+contacto del enemigo, cambios de cobertura, disparos y daño recibidos, enemigos abatidos, resultado y tiempos de frame
 reales. No hay telemetría externa. Consulta [decisiones técnicas](docs/ADR.md).
 
 ### Gate visual / regresión de WGSL

@@ -118,3 +118,11 @@ de cobertura alta y dos circuitos de luz independientes.
 **Pendiente de playtest:** duración del gesto enemigo, velocidad de recarga
 en movimiento, lectura de materiales y masa del arma. El audio permanece en
 la versión anterior hasta incorporar samples elegidos por el autor.
+
+## Fase 7 — Cacería y extracción
+
+Ver [fase 7](PHASE_7.md). La IA pasa de un ciclo de peek pasivo a patrulla,
+búsqueda, presión, puntería, cobertura y recarga. El capítulo gana un objetivo
+de recuperación, munición finita y una segunda amenaza que se puede superar
+combatiendo o eludiendo por la ruta alternativa. El estado de heridas/munición
+persiste entre ambos encuentros. Pendiente de playtest de balance y GPU real.

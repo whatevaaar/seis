@@ -6,13 +6,21 @@ export const COVER_SPOTS = [
   [1.0, 20, "crate"], [-2.4, 22, "table"], [0,25.6,"screen"],
   [-4.0, 27, "pillar"], [3.4, 30, "crate"],
   [0.4, 36, "table"], [-1.8, 40, "crate"],
-  [3.0, 45, "pillar"], [-3.4, 48, "crate"],
+  [3.0, 45, "pillar"], [-1.0, 47.5, "crate"], [3.4,52.5,"screen"],
 ];
 export const ROOM_BOXES = [
   // An entrance threshold: occluding walls and lintel, not a painted backdrop.
   [-5.4,0,3.9, -1.55,4.6,4.34, 1],
   [1.55,0,3.9, 5.4,4.6,4.34, 1],
   [-1.55,2.75,3.9,1.55,4.6,4.34, 1],
+  // A service doorway divides the evidence room from the escape landing.
+  [-5.4,0,49.8,-4.65,4.6,50.2,1],
+  [-2.15,0,49.8,2.15,4.6,50.2,1],
+  [4.65,0,49.8,5.4,4.6,50.2,1],
+  [-4.65,2.8,49.8,-2.15,4.6,50.2,1],
+  [2.15,2.8,49.8,4.65,4.6,50.2,1],
+  [-.42,0,50.2,.42,2.7,56.8,1],
+  [3.9,0,41.0,5.22,1.02,42.8,8],
   // Furniture against the walls, outside the main encounter lanes.
   [3.85,0,8.9,5.25,0.95,11.3, 8],
   [-5.25,0,16.0,-4.28,1.15,18.2, 8],

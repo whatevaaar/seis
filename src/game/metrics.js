@@ -4,6 +4,7 @@ export function createMetrics(attempt=1){
   return {attempt,elapsed:0,shots:0,hits:0,dryFires:0,reloads:0,loadedRounds:0,
     fullReloads:0,partialReloads:0,abortedReloads:0,reloadErrors:0,reloadSeconds:0,darkSeconds:0,
     litSeconds:0,contactGains:0,contactLosses:0,coverTransitions:0,
+    enemyShots:0,damageTaken:0,enemiesDefeated:0,escapedUnderThreat:false,
     frames:0,frameSeconds:0,worstFrame:0,outcome:"active",deathDuring:null,
     previousContact:false,previousAI:"reposition",startLoaded:0};
 }
@@ -25,7 +26,7 @@ export function recordFrameMetric(metrics,dt,rawDt,{exposure,reloading,contact,a
   if(exposure>.7)metrics.litSeconds+=dt;
   if(contact&&!metrics.previousContact)metrics.contactGains++;
   if(!contact&&metrics.previousContact)metrics.contactLosses++;
-  if(aiState==="reposition"&&metrics.previousAI!==aiState)metrics.coverTransitions++;
+  if(["reposition","cover","hunt"].includes(aiState)&&metrics.previousAI!==aiState)metrics.coverTransitions++;
   metrics.previousContact=contact;metrics.previousAI=aiState;
   metrics.frames++;metrics.frameSeconds+=rawDt;metrics.worstFrame=Math.max(metrics.worstFrame,rawDt);
 }

@@ -1,6 +1,6 @@
 import { T } from "../config/constants.js";
 
-export const SOUND_RANGE=Object.freeze({shot:55,reload:9,step:6,sprint:12,dry:5});
+export const SOUND_RANGE=Object.freeze({shot:55,alarm:36,reload:9,step:6,sprint:12,dry:5});
 export function createPerception(){
   return {confidence:0,contact:false,hasLast:false,lastX:0,lastY:1.4,lastZ:0,
     age:Infinity,reloadMemory:0};

@@ -36,3 +36,14 @@ consultables en consola, sin puntuación arcade ni servidor. Tiempos de frame
 sin clamp, tiempos de gameplay con el dt efectivo de la simulación.
 **Tradeoff:** no se guarda una sesión completa al cerrar la página ni se
 atribuyen causalidades automáticamente. Exportar manualmente si se necesita.
+
+
+## ADR-07 · Presión y misión de dos encuentros
+**Decisión:** intención basada en percepción, selección de candidatos por LOS y
+rutas navegables, con ráfaga/recuperación/recarga. Dos actores del mismo arquetipo
+secuenciales, no simultáneos; el primer cuerpo pasa a un buffer estático.
+La reserva ahora es finita y solo cambia por asiento completo/pickup.
+**Tradeoff:** suficiente variedad y decisiones para probar el loop; todavía
+no hay combate grupal, físicas de cadáveres ni campaña. Las pruebas de dominio
+y de simulación sin GPU permiten detectar regresiones del combate de forma
+determinista; no sustituyen render ni balance humano.

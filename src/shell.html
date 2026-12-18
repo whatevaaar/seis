@@ -21,6 +21,9 @@
   #xh{position:fixed;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;
     background:#eee;border-radius:50%;box-shadow:0 0 3px #000;}
   #xh.recoil{opacity:.35;}
+  #reserve{position:fixed;right:26px;bottom:26px;font-size:11px;letter-spacing:.13em;text-shadow:0 1px 5px #000;}
+  #health{position:fixed;left:26px;bottom:26px;font-size:12px;letter-spacing:.16em;color:#eee;text-shadow:0 1px 8px #000;}
+  #mission-result{margin:0;font-size:12px;color:#cfcfcf;letter-spacing:.08em;}
   /* contextual reload cue, no timing bar */
   #rl{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);
     text-align:center;color:#e8e8e8;text-shadow:0 1px 5px #000;--hint-opacity:1;}
@@ -106,6 +109,7 @@
   <div id="xh"></div>
   <div id="rl" hidden><span id="look-locked" hidden>VISTA BLOQUEADA</span><div class="sequence"><kbd>→</kbd><kbd>↓</kbd><kbd>↑</kbd></div><span id="rlcaption"></span></div>
   <div id="cyl"></div>
+  <div id="reserve" hidden></div><div id="health" hidden></div>
   <div id="interact" hidden></div>
   <div id="objective" hidden></div>
   <div id="story" hidden aria-live="polite"><span id="speaker"></span><span id="beat"></span></div>
@@ -114,7 +118,7 @@
   <div id="sten"></div>
   <div id="stlbl"></div>
   <div id="msg"></div>
-  <div id="ending" hidden><strong></strong><span></span></div>
+  <div id="ending" hidden><strong></strong><p id="mission-result"></p><span></span></div>
 
 </div>
 <div id="start">
@@ -124,7 +128,7 @@
      WASD · Ratón · Clic: disparar · R: abrir/cerrar<br>
      Recarga <span class="binding">→ ↓ ↑</span> por bala · Vista bloqueada<br>
      Durante la recarga: <span id="reload-move-hint">caminar lento</span> · R: cerrar<br>
-     E: interactuar · Enter: reiniciar · Esc: pausa</p>
+     E: interactuar (mantén para abrir salida) · Enter: reiniciar · Esc: pausa</p>
   <div class="options">
     <label>Recarga
       <select id="reload-mode" aria-label="Modo de recarga">
