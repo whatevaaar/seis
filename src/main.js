@@ -15,8 +15,10 @@
 import { T, ART } from "./config/constants.js";
 import { V3, vcross, vnorm, vsub, m4id, m4mul, m4persp, m4ortho, m4look } from "./renderer/math.js";
 import { rayBox } from "./game/rayBox.js";
-import { sampleLight } from "./game/light.js";
-import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight } from "./scene/hotel.js";
+import { sampleLight, createLightRig, isLightEnabled, setLightEnabled } from "./game/light.js";
+import { createPerception, resetPerception, observe, hear, knowsReload } from "./game/perception.js";
+import { findRoute, clearSegment } from "./game/navigation.js";
+import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight, RECEPTION_SWITCH } from "./scene/hotel.js";
 import {
   createGun, resetGun, isWeaponReady, fireRound, RELOAD_STEPS, RELOAD_BINDINGS, reloadPose,
   startReload as rlStartReload, cancelReload as rlCancelReload,
@@ -46,6 +48,8 @@ const bindingLabel=document.querySelector(".binding");
 const reloadHelpEl=document.getElementById("reload-help");
 const soundEnabledEl=document.getElementById("sound-enabled");
 const sound=createSound();
+const activeLights=createLightRig();
+const interactEl=document.getElementById("interact");
 const hitEl=document.getElementById("hit");
 const dmgDirEl=document.getElementById("dmgdir");
 const msgEl=document.getElementById("msg");
@@ -87,7 +91,7 @@ function updateDebugOverlay(){
   _dbgLines[9] ="light     ambient="+ART.AMBIENT+"  reach="+f(playerLight[3],2);
   _dbgLines[10]="loaded    "+gun.loaded+"/6   rl="+gun.rlPhase;
   _dbgLines[11]="depthReady="+(depthReady?"1":"0")+"  booted="+(booted?"1":"0");
-  // ---- EL TRAJE live AI state (watch `aggressive` flip when you press R) ----
+  // ---- EL TRAJE live AI state (reload aggression requires evidence) ----
   _dbgLines[12]="-- EL TRAJE ------------";
   _dbgLines[13]="player hp "+player.hp+"/"+T.PLAYER_HP+(player.dead?"  DEAD":"");
   _dbgLines[14]="traje     "+(traje.alive?("hp "+traje.hp+"/"+T.TRAJE_HP):"DOWN")
@@ -98,7 +102,7 @@ function updateDebugOverlay(){
   // ---- SHADOW = STEALTH live state (verify exposure drives detection/accuracy) ----
   _dbgLines[18]="-- STEALTH -------------";
   _dbgLines[19]="pl expo "+f(player.exposure,2)+"  -> accMult "+f(accuracyMultForExposure(player.exposure),2)
-                +"  acqCh "+f(acquireChanceForExposure(player.exposure),2);
+                +"  confidence "+f(traje.perception.confidence,2);
   _dbgLines[20]="tj expo "+f(traje.exposure,2)+"  acquired="+(traje.acquired?"YES":"no ")+"  det="+traje.state;
   dbgEl.textContent=_dbgLines.join("\n");
 }
@@ -223,9 +227,13 @@ for(let li=0;li<ART.LIGHTS.length;li++){
   if(li===ART.HERO_LIGHT_IDX)continue;
   const [lx,ly,lz]=ART.LIGHTS[li];
   box(lx-.36,ly+.045,lz-.32,lx+.36,ly+.17,lz+.32,9,false,false);
-  box(lx-.25,ly-.04,lz-.22,lx+.25,ly+.05,lz+.22,6,false,false);
+  box(lx-.25,ly-.04,lz-.22,lx+.25,ly+.05,lz+.22,li===ART.SWITCH_LIGHT_IDX?20:6,false,false);
   box(lx-.035,ly+.17,lz-.035,lx+.035,HT,lz+.035,9,false,false);
 }
+// Physical switch on the reception wall; the tiny face follows the lamp circuit.
+const sw=RECEPTION_SWITCH;
+box(sw.x,sw.y-.14,sw.z-.09,AW,sw.y+.14,sw.z+.09,8,false,false);
+box(sw.x-.025,sw.y-.04,sw.z-.025,sw.x,sw.y+.04,sw.z+.025,20,false,false);
 /* ---- the DUMMY: hatted noir silhouette placeholder for "El Traje" ---- */
 function makeDummy(x,z){
   const y0=0;
@@ -415,18 +423,19 @@ const traje={
   coverIdx:0,            // which cover slot it hides behind
   leanDir:0,             // -1 / +1 : which side it leans toward to expose
   lean:0,                // 0 hidden .. 1 fully exposed (drives the visible tell)
-  state:"stalk",         // stalk | peek | reposition | dead
+  state:"stalk",         // stalk | peek | reposition | reload | dead
   stateT:0,              // timer within state
   fireTimer:0,           // its own fire cooldown
   canSee:false,          // LOS to player this frame
   aggressive:false,      // reload-punish trigger active
   peekTimer:0,           // remaining expose time this peek
   cooldown:0,            // remaining hide time before next peek
-  dstX:0, dstZ:0,        // reposition target
   deathT:0,              // death animation timer (silhouette drops)
   flinch:0,              // 0..1 hit-flinch amount (staggers the silhouette back; decays)
   exposure:1,            // SHADOW=STEALTH: litLevel at HIS chest (0=he's hidden in shadow, 1=lit/readable)
-  acquired:false,        // did his acquisition roll succeed vs the player's exposure this peek?
+  acquired:false,
+  perception:createPerception(), ammo:T.AI_MAGAZINE,
+  route:[], routeIdx:0, stepDistance:0, sightT:0, reloadChime:0,
   muzzle:0,              // >0 for 1-2 frames after HE fires -> drives the white flash star (visual)
 };
 // its hit box (mutated in place every frame; never reallocated)
@@ -434,27 +443,21 @@ const trajeCol={min:[0,0,0],max:[0,0,0],mat:4,blood:true,isTraje:true};
 colliders.push(trajeCol);
 // cover anchor points El Traje uses (taken from the alley cover geometry). It
 // hides just behind each and leans out to one side. Precomputed once.
-const trajeCover=[
-  {x: 1.0, z:20, w:0.75}, {x:-2.4, z:22, w:1.1},
-  {x: 3.4, z:30, w:0.75}, {x: 0.4, z:36, w:1.1},
-  {x:-1.8, z:40, w:0.75}, {x: 3.0, z:45, w:0.55},
-  {x:-3.4, z:48, w:0.75},
-];
+const trajeCover=COVER_SPOTS.map(([x,z])=>({x,z}));
+const initialCover=trajeCover.findIndex(cv=>cv.z===30);
+const navBounds={minX:-AW+.4,maxX:AW-.4,minZ:-3.5,maxZ:AL-.4};
+function enemyWalkable(x,z){
+  if(x<navBounds.minX||x>navBounds.maxX||z<navBounds.minZ||z>navBounds.maxZ)return false;
+  const r=T.AI_BODY_RADIUS;
+  return !colliders.some(c=>c!==trajeCol&&c.mat!==0&&c.min[1]<2.4&&c.max[1]>.05&&
+    x+r>c.min[0]&&x-r<c.max[0]&&z+r>c.min[2]&&z-r<c.max[2]);
+}
+function trajeLeanOffset(){
+  return traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+}
 
-/* ===========================================================================
-   litLevel(wx,wy,wz) — CPU MIRROR of the world-shader multi-light rig.
-   Given a WORLD position, returns how LIT that point is: 0 = full shadow (every
-   in-range light is occluded), 1 = fully lit (some light reaches it unoccluded).
-   It tests the SAME ART.LIGHTS array + the SAME SDF occluders (cover boxes + the
-   DYNAMIC El Traje box) + the SAME hard-shadow sphere-march as world.js, so a
-   gameplay/stealth query stays CONSISTENT with what the player SEES on screen.
-
-   A FOLLOW-UP STEALTH PASS should call litLevel(x, y, z) at e.g. the player's
-   chest/feet (y ~ 0.1..1.0) each frame: a LOW return (~0) => the player stands in
-   an authored black pool (hidden); ~1 => lit (visible). It reads the live `traje`
-   position, so El Traje's own cast shadow counts as cover too. Zero per-frame
-   allocation: all scratch is module-level, reused on every call.
-   =========================================================================== */
+/* CPU mirror of the world-shader light rig. The live circuit, shared authored
+   occluders and actor shadow proxy determine exposure and viewmodel lighting. */
 // One shared sample function; the actor never shadows its own perception sample.
 const actorShadowBox=new Float32Array(6);
 const playerLight=new Float32Array(4);
@@ -462,12 +465,12 @@ function litLevel(wx,wy,wz,ignoreActor=false,out=null){
   let actor=null;
   if(traje.alive&&!ignoreActor){
     const h=(TRAJE_TOP-trajePose.crouch*.42)*.5;
-    actorShadowBox[0]=traje.x+traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+    actorShadowBox[0]=traje.x+trajeLeanOffset();
     actorShadowBox[1]=h; actorShadowBox[2]=traje.z;
     actorShadowBox[3]=.34;actorShadowBox[4]=h;actorShadowBox[5]=.34;
     actor=actorShadowBox;
   }
-  return sampleLight(wx,wy,wz,actor,out);
+  return sampleLight(wx,wy,wz,actor,out,activeLights);
 }
 // expose for the stealth follow-up pass + console probing / tests.
 if(typeof window!=="undefined"){ window.litLevel=litLevel; }
@@ -488,62 +491,70 @@ function exposureAt(wx,wy,wz,ignoreActor=false,out=null){
 function accuracyMultForExposure(exp){
   return T.STEALTH_ACCURACY_MIN + (1-T.STEALTH_ACCURACY_MIN)*exp;
 }
-// Map player exposure -> acquisition chance (chance El Traje LOCKS ON this peek):
-// full in light = 1.0 (always acquires), full in shadow = STEALTH_DETECT_MIN.
-function acquireChanceForExposure(exp){
-  return T.STEALTH_DETECT_MIN + (1-T.STEALTH_DETECT_MIN)*exp;
-}
-
-/* ===========================================================================
-   EL TRAJE — runtime AI (FSM + line-of-sight + hitscan fire at the player).
-
-   FSM:  stalk (hidden, break LOS)  ->  peek (lean out, expose, then fire)
-         ->  reposition (slide to a new cover slot)  -> back to stalk.
-
-   The HEART: a single boolean `traje.aggressive` = (player reloading || loaded===0).
-   When it flips true (you press R / run dry), El Traje shrinks its peek cooldown,
-   sharpens reaction + accuracy, and exposes LONGER to press the attack — it goes
-   for your worst moment. When false it plays cautious (respects cover, short peeks).
-
-   All behavior reuses the EXISTING hitscan/rayBox against the EXISTING colliders
-   for LOS, so cover geometry blocks the enemy exactly like it blocks the player.
-   Zero per-frame allocation: all scratch (_tLOSo/_tLOSd) is preallocated.
-   =========================================================================== */
-// center of the Traje chest at its *current* world x/z (feet y=0). Reused scratch.
+// LOS uses the same colliders as hitscan. Planning rays target remembered
+// positions only; actual player coordinates are reserved for sensory queries.
 const _tLOSo=V3(), _tLOSd=V3();
-const TRAJE_EYE_Y=1.55;        // chest/eye height the Traje fires from & is seen at
-// Does the Traje (at its current world x/z, plus a lateral lean offset) have a
-// clear line of sight to the player's eye? Rays the existing colliders; any box
-// between them (except the Traje's own) that is hit closer than the player blocks.
-function trajeHasLOS(leanOffX){
-  const ex=traje.x+leanOffX, ey=TRAJE_EYE_Y, ez=traje.z;
-  const dx=player.pos[0]-ex, dy=player.pos[1]-ey, dz=player.pos[2]-ez;
-  const dist=Math.hypot(dx,dy,dz); if(dist<0.001)return true;
-  _tLOSo[0]=ex;_tLOSo[1]=ey;_tLOSo[2]=ez;
+const TRAJE_EYE_Y=1.55;
+function trajeHasLOSAt(tx,ty,tz,leanOffX,eyeY){
+  const ex=traje.x+leanOffX, ez=traje.z;
+  const dx=tx-ex, dy=ty-eyeY, dz=tz-ez;
+  const dist=Math.hypot(dx,dy,dz);
+  if(dist<.001)return true;
+  _tLOSo[0]=ex;_tLOSo[1]=eyeY;_tLOSo[2]=ez;
   _tLOSd[0]=dx/dist;_tLOSd[1]=dy/dist;_tLOSd[2]=dz/dist;
   for(const c of colliders){
-    if(c===trajeCol)continue;         // never block on itself
-    if(c.mat===0)continue;            // ground slab doesn't occlude a chest-high ray
+    if(c===trajeCol||c.mat===0)continue;
     const r=rayBox(_tLOSo,_tLOSd,c.min,c.max);
-    if(r.hit && r.t>0.05 && r.t<dist-0.15)return false;  // something in the way
+    if(r.hit&&r.t>.05&&r.t<dist-.15)return false;
   }
   return true;
 }
-// pick the cover slot nearest the player but still down-alley of the Traje, so it
-// keeps pressing forward through the corridor. Returns an index into trajeCover.
+function trajeHasLOS(leanOffX){
+  return trajeHasLOSAt(...player.pos,leanOffX,TRAJE_EYE_Y-trajePose.crouch*.42);
+}
+function hearPlayer(type){
+  if(!traje.alive||player.dead)return;
+  hear(traje.perception,{type,x:player.pos[0],y:player.pos[1],z:player.pos[2]},
+    traje.x,traje.z,!trajeHasLOS(trajeLeanOffset()));
+}
+function refreshPerception(dt){
+  traje.canSee=trajeHasLOS(trajeLeanOffset());
+  traje.acquired=observe(traje.perception,{
+    los:traje.canSee,distance:Math.hypot(player.pos[0]-traje.x,player.pos[2]-traje.z),
+    exposure:player.exposure,flash:gun.muzzle>0,reload:!isWeaponReady(gun),
+    x:player.pos[0],y:player.pos[1],z:player.pos[2],
+  },dt);
+  traje.aggressive=knowsReload(traje.perception);
+  traje.sightT=traje.acquired?traje.sightT+dt:0;
+}
 function pickCover(curIdx){
-  let best=curIdx, bestScore=-1e9;
+  const p=traje.perception;
+  const targetX=p.hasLast?p.lastX:0,targetZ=p.hasLast?p.lastZ:12;
+  let best=curIdx,bestScore=-Infinity;
   for(let i=0;i<trajeCover.length;i++){
     if(i===curIdx)continue;
     const cv=trajeCover[i];
-    // prefer cover roughly between its current pos and the player (advance),
-    // and not absurdly far to cross. Score = closeness-to-player minus travel.
-    const toPlayer=Math.hypot(cv.x-player.pos[0], cv.z-player.pos[2]);
-    const travel  =Math.hypot(cv.x-traje.x,       cv.z-traje.z);
-    const score=-toPlayer*1.0 - travel*0.5;
+    const distance=Math.hypot(cv.x-targetX,cv.z-targetZ);
+    const travel=Math.hypot(cv.x-traje.x,cv.z-traje.z);
+    const score=-Math.abs(distance-7)-travel*.35;
     if(score>bestScore){bestScore=score;best=i;}
   }
   return best;
+}
+function choosePeek(){
+  const p=traje.perception;
+  const first=p.hasLast&&p.lastX<traje.x ? -1 : 1;
+  for(const dir of [first,-first]){
+    const offset=dir*T.AI_LEAN_DIST;
+    if(!clearSegment(traje.x,traje.z,traje.x+offset,traje.z,enemyWalkable))continue;
+    if(!p.hasLast||trajeHasLOSAt(p.lastX,p.lastY,p.lastZ,offset,TRAJE_EYE_Y))return dir;
+  }
+  return 0;
+}
+function enemyAudio(){
+  const x=traje.x-player.pos[0],z=traje.z-player.pos[2];
+  const distance=Math.hypot(x,z);
+  return {distance,pan:(x*cam.right[0]+z*cam.right[2])/Math.max(1,distance)};
 }
 // fire one hitscan shot at the player; accuracy roll decides hit. On a hit, deal
 // 1 HP, red flash + camera hit-react. Always spit a muzzle spark off the Traje.
@@ -554,10 +565,11 @@ function trajeFire(){
   // x STEALTH_ACCURACY_MIN, never 0). Stepping into light to shoot is a real risk.
   acc*=accuracyMultForExposure(player.exposure);
   // muzzle spark at the leaned-out chest so the shot reads
-  const mx=traje.x+traje.leanDir*T.AI_LEAN_DIST*traje.lean, my=TRAJE_EYE_Y, mz=traje.z;
+  const mx=traje.x+trajeLeanOffset(), my=TRAJE_EYE_Y, mz=traje.z;
   for(let i=0;i<4;i++){
     addSpark(mx,my,mz,(Math.random()*2-1)*2.5,Math.random()*2+1,(Math.random()*2-1)*2.5,0.12+Math.random()*0.1);
   }
+  traje.ammo--;
   traje.muzzle=T.MUZZLE_TIME;
   const sx=mx-player.pos[0],sz=mz-player.pos[2];
   const distance=Math.hypot(sx,sz);
@@ -566,6 +578,7 @@ function trajeFire(){
 }
 // FSM + motion. dt-driven. Called from the main loop while the match is live.
 function updateTraje(dt){
+  player.exposure=exposureAt(player.pos[0],player.pos[1]-T.EYE_HEIGHT+T.STEALTH_CHEST_Y,player.pos[2],false,playerLight);
   if(!traje.alive){
     // death: silhouette drops; keep it collider-less so shots pass through.
     traje.deathT+=dt;
@@ -576,88 +589,20 @@ function updateTraje(dt){
     writeTrajeArr(traje.x, traje.z);
     return;
   }
-  // hit-flinch decays (drives the visible stagger baked below)
+  if(player.dead){traje.muzzle=0;trajePose.flashT=0;writeTrajeArr(traje.x+trajeLeanOffset(),traje.z);return;}
   if(traje.flinch>0)traje.flinch=Math.max(0,traje.flinch-dt/T.TRAJE_FLINCH_TIME);
-  // ---- SHADOW = STEALTH: per-frame exposure for BOTH sides (0=hidden,1=lit) ----
-  // Player exposure (at chest) drives how well El Traje can acquire + hit you.
-  player.exposure = exposureAt(player.pos[0], player.pos[1]-T.EYE_HEIGHT+T.STEALTH_CHEST_Y, player.pos[2],false,playerLight);
-  // El Traje's OWN exposure (at his leaned chest) drives his stealth tells (rim/
-  // cast-shadow dimming) — computed from the SAME lit rig so it mirrors the screen.
-  {
-    const _lo=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
-    traje.exposure = exposureAt(traje.x+_lo, TRAJE_EYE_Y-trajePose.crouch*.42, traje.z,true);
-  }
-  // ---- the HEART: reload-punish trigger. One boolean. ----
-  traje.aggressive = (gun.reloading || gun.loaded===0);
-
-  // fire cooldown always ticks down
-  if(traje.fireTimer>0)traje.fireTimer-=dt;
+  traje.exposure=exposureAt(traje.x+trajeLeanOffset(),TRAJE_EYE_Y-trajePose.crouch*.42,traje.z,true);
+  traje.fireTimer=Math.max(0,traje.fireTimer-dt);
   traje.stateT+=dt;
-
+  refreshPerception(dt);
   if(traje.state==="stalk"){
-    // hidden behind cover, breaking LOS. Lean tucks back in.
-    traje.lean=Math.max(0,traje.lean-dt*5);
-    // cooldown before the next peek; AGGRESSIVE shrinks it hard (presses you).
-    traje.cooldown-=dt;
-    if(traje.cooldown<=0){
-      // choose a lean direction that would actually expose LOS to the player.
-      const dxp=player.pos[0]-traje.x;
-      traje.leanDir = dxp>=0 ? 1 : -1;      // lean toward the player's side
-      // if that side has no LOS, try the other side; if neither, reposition instead
-      if(trajeHasLOS(traje.leanDir*T.AI_LEAN_DIST)){ /* good */ }
-      else if(trajeHasLOS(-traje.leanDir*T.AI_LEAN_DIST)){ traje.leanDir=-traje.leanDir; }
-      else { enterReposition(); return; }
-      traje.state="peek"; traje.stateT=0;
-      traje.peekTimer=T.AI_PEEK_TIME*(traje.aggressive?T.AI_AGGRO_PEEK_LONGER:1);
-      // SHADOW=STEALTH acquisition roll (layered on top of the UNCHANGED peek
-      // TIMING): a player in shadow is often NOT locked on this peek (so he can
-      // reload in the dark safely); a lit player is reliably acquired. Aggressive
-      // (you're reloading/empty) lifts the floor so he still presses your worst
-      // moment — but stepping fully into light is always the clean acquire.
-      let acq=acquireChanceForExposure(player.exposure);
-      if(traje.aggressive) acq=Math.min(1, acq+0.25);   // presses harder, but shadow still helps
-      traje.acquired = (Math.random() < acq);
-    }
-  } else if(traje.state==="peek"){
-    // lean OUT over AI_PEEK_LEAN (the telegraph), hold exposed, then tuck back.
-    const leanT=Math.min(1, traje.stateT/T.AI_PEEK_LEAN);
-    traje.peekTimer-=dt;
-    traje.lean = traje.peekTimer>0 ? leanT : Math.max(0,traje.lean-dt*6);
-    // LOS this frame from the leaned-out position
-    traje.canSee = trajeHasLOS(traje.leanDir*T.AI_LEAN_DIST*traje.lean);
-    // reaction gate: must be exposed a beat before it can fire (readable tell).
-    const react=T.AI_REACTION*(traje.aggressive?T.AI_AGGRO_REACT_MULT:1);
-    const exposed=traje.lean>0.6;
-    // SHADOW=STEALTH: he only fires if he ACQUIRED you this peek (shadow can make
-    // him whiff the lock entirely). The react/peek TIMING is untouched — detection
-    // is the only thing layered on top.
-    if(exposed && traje.canSee && traje.acquired && traje.stateT>=T.AI_PEEK_LEAN+react && traje.fireTimer<=0){
-      trajeFire();
-      traje.fireTimer=T.AI_FIRE_COOLDOWN;
-    }
-    if(traje.peekTimer<=0 && traje.lean<=0.02){
-      // done peeking -> either reposition (move cover) or stalk (short hide).
-      // While aggressive it tends to reposition less and re-peek fast.
-      if(!traje.aggressive && Math.random()<0.5){ enterReposition(); }
-      else {
-        traje.state="stalk"; traje.stateT=0;
-        traje.cooldown=T.AI_PEEK_COOLDOWN*(traje.aggressive?T.AI_AGGRO_PEEK_MULT:1);
-      }
-    }
-  } else if(traje.state==="reposition"){
-    // slide toward the target cover slot; break LOS while moving.
-    traje.lean=Math.max(0,traje.lean-dt*5);
-    traje.canSee=false;
-    const dx=traje.dstX-traje.x, dz=traje.dstZ-traje.z;
-    const d=Math.hypot(dx,dz);
-    const step=T.AI_MOVE_SPEED*dt;
-    if(d<=step || d<0.05){
-      traje.x=traje.dstX; traje.z=traje.dstZ;
-      traje.state="stalk"; traje.stateT=0;
-      traje.cooldown=T.AI_PEEK_COOLDOWN*(traje.aggressive?T.AI_AGGRO_PEEK_MULT:1);
-    } else {
-      traje.x+=dx/d*step; traje.z+=dz/d*step;
-    }
+    updateStalk(dt);
+  }else if(traje.state==="peek"){
+    updatePeek(dt);
+  }else if(traje.state==="reposition"){
+    updateReposition(dt);
+  }else if(traje.state==="reload"){
+    updateEnemyReload();
   }
 
   // ---- VISUAL POSE (reads the FSM; NEVER changes timing). The figure DUCKS behind
@@ -681,20 +626,84 @@ function updateTraje(dt){
   // bake the Traje mesh at its current world pos + lateral lean, update collider.
   // A hit-flinch shoves the silhouette back (down-alley, away from the player) and
   // jitters it laterally so a landed shot reads instantly as a stagger.
-  const leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+  const leanOff=trajeLeanOffset();
   const fl=traje.flinch;
-  const flinchZ=(traje.z>player.pos[2]?1:-1)*fl*0.28;
+  const flinchZ=(traje.z>traje.perception.lastZ?1:-1)*fl*0.28;
   const flinchX=Math.sin(fl*40)*fl*0.07;
   writeTrajeArr(traje.x+leanOff+flinchX, traje.z+flinchZ);
   updateTrajeCollider(leanOff);
 }
-function enterReposition(){
-  traje.coverIdx=pickCover(traje.coverIdx);
-  const cv=trajeCover[traje.coverIdx];
-  // stand just behind the cover (slightly down-alley of it, away from player)
-  traje.dstX=cv.x;
-  traje.dstZ=cv.z + (cv.z>player.pos[2]?0.9:-0.9);
-  traje.state="reposition"; traje.stateT=0; traje.lean=0;
+function enterStalk(){
+  traje.state="stalk";traje.stateT=0;traje.lean=0;
+  traje.cooldown=T.AI_PEEK_COOLDOWN*(traje.aggressive?T.AI_AGGRO_PEEK_MULT:1);
+}
+function updateStalk(dt){
+  traje.cooldown-=dt;
+  if(traje.cooldown>0)return;
+  const dir=choosePeek();
+  if(!dir||(!traje.perception.hasLast&&Math.random()<.5)){
+    enterReposition();return;
+  }
+  traje.leanDir=dir;traje.state="peek";traje.stateT=0;traje.sightT=0;
+  traje.peekTimer=T.AI_PEEK_TIME*(traje.aggressive?T.AI_AGGRO_PEEK_LONGER:1);
+}
+function updatePeek(dt){
+  traje.peekTimer-=dt;
+  traje.lean=traje.peekTimer>0?Math.min(1,traje.stateT/T.AI_PEEK_LEAN):Math.max(0,traje.lean-dt*6);
+  traje.canSee=trajeHasLOS(trajeLeanOffset());
+  const react=T.AI_REACTION*(traje.aggressive?T.AI_AGGRO_REACT_MULT:1);
+  if(traje.ammo>0&&traje.lean>.6&&traje.canSee&&traje.acquired&&traje.sightT>=react&&
+      traje.stateT>=T.AI_PEEK_LEAN+react&&traje.fireTimer<=0){
+    trajeFire();traje.fireTimer=T.AI_FIRE_COOLDOWN;
+    if(traje.ammo===0)traje.peekTimer=0;
+  }
+  if(traje.peekTimer>0||traje.lean>.02)return;
+  if(traje.ammo===0){
+    traje.state="reload";traje.stateT=0;traje.reloadChime=0;traje.lean=0;
+  }else if(!traje.aggressive&&Math.random()<.5){
+    enterReposition();
+  }else{
+    enterStalk();
+  }
+}
+function updateEnemyReload(){
+  const chime=Math.floor(traje.stateT/.55);
+  if(chime!==traje.reloadChime){
+    traje.reloadChime=chime;
+    const {pan,distance}=enemyAudio();
+    if(distance<18)sound.cue("index",null,pan,distance);
+  }
+  if(traje.stateT>=T.AI_RELOAD_TIME){
+    traje.ammo=T.AI_MAGAZINE;enterStalk();
+  }
+}
+function updateReposition(dt){
+  const waypoint=traje.route[traje.routeIdx];
+  if(!waypoint){enterStalk();return;}
+  const dx=waypoint[0]-traje.x,dz=waypoint[1]-traje.z;
+  const d=Math.hypot(dx,dz),step=Math.min(d,T.AI_MOVE_SPEED*dt);
+  if(d>.001){
+    traje.x+=dx/d*step;traje.z+=dz/d*step;
+    traje.stepDistance+=step;
+    if(traje.stepDistance>=T.AI_STEP_DISTANCE){
+      traje.stepDistance-=T.AI_STEP_DISTANCE;
+      const {pan,distance}=enemyAudio();
+      if(distance<22)sound.footstep(pan,.16/(1+distance*.13));
+    }
+  }
+  if(d<=step+.001)traje.routeIdx++;
+  if(traje.routeIdx>=traje.route.length)enterStalk();
+}
+function enterReposition(index=pickCover(traje.coverIdx)){
+  const cv=trajeCover[index];
+  const p=traje.perception,targetZ=p.hasLast?p.lastZ:12;
+  const dir=cv.z>=targetZ?1:-1;
+  const routeFor=d=>findRoute(traje.x,traje.z,cv.x,cv.z+d*T.AI_COVER_OFFSET,enemyWalkable,navBounds);
+  let route=routeFor(dir);
+  if(!route.length)route=routeFor(-dir);
+  if(!route.length){enterStalk();return;}
+  traje.coverIdx=index;traje.route=route;traje.routeIdx=0;
+  traje.state="reposition";traje.stateT=0;traje.lean=0;
 }
 // mutate the shared hit box in place (no alloc) around the Traje's leaned pos. The
 // collider tracks the VISIBLE pose: the crouch lowers the mesh, so the hittable top
@@ -710,12 +719,13 @@ function updateTrajeCollider(leanOff){
 function resetTraje(){
   traje.hp=T.TRAJE_HP; traje.alive=true;
   traje.x=0; traje.z=T.TRAJE_START_Z;
-  traje.coverIdx=2; traje.leanDir=1; traje.lean=0;   // coverIdx 2 ~ (3.4,30), down-alley
+  traje.coverIdx=initialCover; traje.leanDir=1; traje.lean=0;
   traje.fireTimer=0; traje.canSee=false; traje.aggressive=false;
   traje.peekTimer=0; traje.cooldown=T.AI_PEEK_COOLDOWN; traje.deathT=0;
-  // start by sliding into cover so the first read is clean (not standing exposed).
-  traje.dstX=trajeCover[2].x; traje.dstZ=trajeCover[2].z+0.9;
-  traje.state="reposition"; traje.stateT=0;
+  resetPerception(traje.perception);
+  traje.ammo=T.AI_MAGAZINE;traje.acquired=false;traje.sightT=0;
+  traje.flinch=0;traje.stepDistance=0;traje.reloadChime=0;
+  enterReposition(initialCover);
   traje.muzzle=0;
   trajePose.crouch=0.85; trajePose.armT=0; trajePose.flashT=0;
   writeTrajeArr(traje.x, traje.z);
@@ -1181,6 +1191,7 @@ const player={
   hp:T.PLAYER_HP,
   dead:false,
   hitReact:0,     // camera hit-react kick (decays), set when the Traje tags you
+  stepDistance:0,
   exposure:1,     // SHADOW=STEALTH: litLevel at chest (0=hidden in shadow, 1=fully lit/exposed)
 };
 const cam={
@@ -1197,6 +1208,9 @@ let reloadHelp=false;
 let lastReloadCue="";
 function onGunEvent(event,detail){
   sound.cue(event,detail);
+  if(event==="fired")hearPlayer("shot");
+  if(event==="dry")hearPlayer("dry");
+  if(event==="started"||event==="stepAccepted"||event==="closing")hearPlayer("reload");
   if(event==="started"||event==="closing"||event==="ready")clearKeys();
   if(event==="roundLoaded"||event==="started"||event==="closing"||event==="ready")syncCylHUD();
 }
@@ -1319,7 +1333,7 @@ function hitPlayer(){
   // DIRECTIONAL DAMAGE INDICATOR: aim a red arc at the shooter (El Traje). We take
   // the world vector from the player to the Traje, then express its bearing RELATIVE
   // to where the player is looking (yaw) so the arc points to the real screen side.
-  const sx=traje.x+traje.leanDir*T.AI_LEAN_DIST*traje.lean, sz=traje.z;
+  const sx=traje.x+trajeLeanOffset(), sz=traje.z;
   const dx=sx-player.pos[0], dz=sz-player.pos[2];
   // bearing of the shooter in world space (atan2 with +z forward, +x right)
   const worldAng=Math.atan2(dx,dz);
@@ -1484,10 +1498,19 @@ document.addEventListener("keydown",(e)=>{
     if(direction)rlReloadInput(gun,direction,onGunEvent);
     return;
   }
+  if(k==="KeyE"){toggleReceptionLight();return;}
   if(k==="Space"&&player.onGround){player.vel[1]=T.JUMP_VEL;player.onGround=false;}
 });
 document.addEventListener("keyup",(e)=>{keys[e.code]=false;});
 
+function nearSwitch(){
+  return Math.hypot(player.pos[0]-sw.x,player.pos[1]-sw.y,player.pos[2]-sw.z)<=sw.reach;
+}
+function toggleReceptionLight(){
+  if(!nearSwitch())return;
+  setLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX,!isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX));
+  sound.cue("index");
+}
 function resetEncounter(){
   player.pos[0]=0;player.pos[1]=T.EYE_HEIGHT;player.pos[2]=0;
   player.vel[0]=player.vel[1]=player.vel[2]=0;
@@ -1498,6 +1521,8 @@ function resetEncounter(){
   player.hp=T.PLAYER_HP;player.dead=false;player.hitReact=0;deathT=0;
   hitFade=0;dmgDirFade=0;hitEl.style.opacity=0;dmgDirEl.style.opacity=0;
   resetGun(gun);
+  setLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX,true);
+  player.stepDistance=0;
   clearKeys();player.onGround=true;
   player.recoilPitch=0;player.recoilYaw=0;player.weaponRise=0;
   player.weaponSwayX=0;player.weaponSwayY=0;player.landDip=0;
@@ -1556,10 +1581,19 @@ function updateMovement(dt){
   player.vel[1]-=T.GRAVITY*dt;
 
   // integrate with simple swept-axis AABB collision vs colliders
+  const oldX=player.pos[0],oldZ=player.pos[2];
   moveAxis(0,player.vel[0]*dt);
   moveAxis(2,player.vel[2]*dt);
   const wasAir=!player.onGround;
   moveAxisY(player.vel[1]*dt, wasAir);
+  if(player.onGround){
+    player.stepDistance+=Math.hypot(player.pos[0]-oldX,player.pos[2]-oldZ);
+    if(player.stepDistance>=1.4){
+      player.stepDistance-=1.4;
+      sound.footstep(0,sprint ? .16 : .09);
+      hearPlayer("step");
+    }
+  }
 }
 const FLOOR_Y=0.0;     // top of the ground slab (vertical rest handled explicitly)
 function collidesAt(px,py,pz){
@@ -1714,13 +1748,12 @@ function render(dt){
   sceneData[36]=cam.eye[0];sceneData[37]=cam.eye[1];sceneData[38]=cam.eye[2];sceneData[39]=gun.muzzle>0?1:0;
   // params.z = El Traje outline-shell normal push (world units). The world shader
   // ignores params.z for the body, so it only affects the figure's inverted-hull outline.
-  // params.w = El Traje EXPOSURE (SHADOW=STEALTH): 0 he's in shadow (dim his rim/
-  // cast-shadow tell, floored so the enemy is NEVER lost), 1 fully lit/readable.
+  // params.w = reception lamp circuit (CPU perception and WGSL use the same switch).
   sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=traje.muzzle>0?1:0;
-  sceneData[43]=traje.alive?traje.exposure:1.0;
+  sceneData[43]=isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX)?1:0;
   // traje dynamic SDF: current leaned world x/z (feet y=0), top height, alive flag.
   // Lets the world-shader ray-march produce El Traje's REAL cast shadow on the floor.
-  const _leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+  const _leanOff=trajeLeanOffset();
   sceneData[44]=traje.x+_leanOff;
   sceneData[45]=traje.z;
   sceneData[46]=traje.alive?TRAJE_TOP-trajePose.crouch*.42:0.0;
@@ -1976,6 +2009,8 @@ function updateHUD(dt){
   msgEl.style.opacity=msgFade;
   updateStealthCue(dt);
   updateReloadHUD();
+  interactEl.hidden=!pointerLocked||player.dead||!isWeaponReady(gun)||!nearSwitch();
+  if(!interactEl.hidden)interactEl.textContent=isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX)?"E · APAGAR LÁMPARA":"E · ENCENDER LÁMPARA";
 }
 
 /* ---------------------------------------------------------------------------
@@ -2050,7 +2085,10 @@ window.__peek = function(){
     trajeLean:+traje.lean.toFixed(2), trajeCanSee:traje.canSee,
     // SHADOW=STEALTH live values (for console/test verification of the mechanic)
     playerExposure:+player.exposure.toFixed(3), trajeExposure:+traje.exposure.toFixed(3),
-    trajeAcquired:traje.acquired,
+    trajeAcquired:traje.acquired,trajeAmmo:traje.ammo,
+    trajeConfidence:traje.perception.confidence,trajeAggressive:traje.aggressive,
+    trajeHasLast:traje.perception.hasLast,trajeLastX:traje.perception.lastX,trajeLastZ:traje.perception.lastZ,
+    receptionLight:isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX),
   };
 };
 window.__noir_dbg = {
@@ -2102,7 +2140,7 @@ window.__noir_dbg = {
     trajePose.crouch=fire?0.10:1.0;
     trajePose.armT=fire?1.0:0.0;
     trajePose.flashT=fire?1:0;
-    const leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+    const leanOff=trajeLeanOffset();
     writeTrajeArr(traje.x+leanOff, traje.z);
     updateTrajeCollider(leanOff);
     // frame the figure close & slightly to his key side so the gun arm + muzzle star read
@@ -2115,7 +2153,7 @@ window.__noir_dbg = {
   // muzzle-flash star faces the camera (how the player actually sees it down-alley).
   poseFiringFront(){
     this.poseFiring(true);
-    const leanOff=traje.leanDir*T.AI_LEAN_DIST*traje.lean;
+    const leanOff=trajeLeanOffset();
     player.pos[0]=traje.x+leanOff+0.5; player.pos[1]=1.72; player.pos[2]=traje.z-3.0;
     player.yaw=Math.PI-0.06; player.pitch=0.0;
     player.recoilPitch=0; player.recoilYaw=0;
@@ -2181,8 +2219,12 @@ window.__probe = function(px,py,pz,yaw,pitch,tx,tz){
 };
 
 let booted=false;
-async function ensureBoot(){
-  if(booted)return true;
+let bootPromise=null;
+function ensureBoot(){
+  if(!bootPromise)bootPromise=initializeOnce().catch(error=>{fail("Error WebGPU: "+error.message);return false;});
+  return bootPromise;
+}
+async function initializeOnce(){
   const ok=await boot();
   if(!ok)return false;
   booted=true;
@@ -2194,5 +2236,5 @@ async function ensureBoot(){
   return true;
 }
 // try to boot immediately so the first click is instant (pointer-lock still needs the click)
-ensureBoot();
+void ensureBoot();
 syncCylHUD();

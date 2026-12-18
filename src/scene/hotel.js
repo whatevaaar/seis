@@ -36,3 +36,6 @@ export const SHADOW_BOXES = [
     return [x,0.625,z,1,0.625,0.15];
   }),
 ];
+
+// One authored switch for the reception lamp, on the wall before the desk.
+export const RECEPTION_SWITCH=Object.freeze({x:5.20,y:1.35,z:6.7,reach:1.8});

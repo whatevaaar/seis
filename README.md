@@ -8,7 +8,7 @@ Un peso pesado en un duelo a muerte dentro de un hotel noir. Un solo revólver, 
 
 ## Estado
 
-Vertical slice en desarrollo activo. La primera fase rediseña luz, espacio y arma; la segunda introduce la recarga manual, animada y sonora. Ver [fases y criterios de revisión](docs/REDESIGN_PHASES.md).
+Vertical slice en desarrollo activo. La primera fase rediseña luz, espacio y arma; la segunda introduce la recarga manual, animada y sonora; la tercera convierte el duelo y la luz en sistemas de percepción, cobertura y sonido. Ver [fases y criterios de revisión](docs/REDESIGN_PHASES.md).
 
 ## Cómo jugar
 
@@ -20,11 +20,12 @@ Vertical slice en desarrollo activo. La primera fase rediseña luz, espacio y ar
 | Abrir o cerrar el tambor | `R` |
 | Manipular una bala | `D` → `S` → `W` (modo quieto) |
 | Cerrar antes de terminar | Clic derecho o `R` |
+| Accionar interruptor cercano | `E` |
 | Correr | `Shift` |
 | Saltar | `Espacio` |
 | Reiniciar el encuentro | `Enter` |
 
-La recarga es una secuencia de tres comandos por bala: alinear, tomar, cargar. En el modo por defecto el personaje se planta en el sitio; la variante con flechas del menú permite caminar despacio con WASD. Un error obliga a corregir el paso, sin perder balas ya asentadas. Cierra incluso después de llenar las seis: disparar no funciona hasta que termine el cierre. La sombra reduce las pistas visuales, nunca cambia la secuencia; puedes activar la ayuda de contraste en el menú. Los sonidos procedurales confirman cada operación.
+La recarga es una secuencia de tres comandos por bala: alinear, tomar, cargar. En el modo por defecto el personaje se planta en el sitio; la variante con flechas del menú permite caminar despacio con WASD. Un error obliga a corregir el paso, sin perder balas ya asentadas. Cierra incluso después de llenar las seis: disparar no funciona hasta que termine el cierre. La sombra reduce las pistas visuales, nunca cambia la secuencia; puedes activar la ayuda de contraste en el menú. Los sonidos procedurales confirman cada operación. Busca el interruptor en la pared de recepción: apaga o enciende la lámpara y cambia tanto la luz del arma como tu exposición. El Traje recuerda lo que ve y oye, busca un camino alrededor de los muebles y tiene su propio tambor de seis balas.
 
 ## Cómo correr
 
@@ -37,7 +38,7 @@ La fuente vive en módulos ES bajo `src/` y `shaders/`; `index.html` se **genera
 ```bash
 npm install        # dev-deps: esbuild (+ Playwright ya está bajo .capture/)
 npm run build      # empaqueta src/main.js + shaders -> index.html autocontenido
-npm test           # tests unitarios (node:test): FSM de recarga, rayBox/hitscan e iluminación
+npm test           # tests unitarios (node:test): FSM de recarga, rayBox/hitscan, iluminación, percepción y navegación
 npm run capture    # harness visual: renderiza en Edge+WebGPU y escribe PNGs a shots/
 ```
 
@@ -47,7 +48,7 @@ El `index.html` construido **se versiona** para que cualquiera (y el harness) lo
 
 - `src/config/constants.js` — **todas** las constantes de tuning (`T` + `ART`), en un solo lugar.
 - `src/renderer/` — matemáticas de matrices/vectores; el resto del boot de WebGPU, pipelines y pases (incluido el post de tinta a pantalla completa) vive en `src/main.js`.
-- `src/game/` — núcleos puros y testeables: `reload.js` (la FSM de recarga) y `rayBox.js` (ray-vs-AABB del hitscan y la LOS).
+- `src/game/` — núcleos puros y testeables: `reload.js` (FSM de recarga), `rayBox.js` (hitscan/LOS), `light.js` (iluminación compartida), `perception.js` (memoria sensorial) y `navigation.js` (rutas libres de colisión).
 - `shaders/` — los shaders WGSL como módulos `.js` de *template literals* que interpolan `ART`/`T` tal cual lo hacía el prototipo. El build los empaqueta; el WGSL final refleja los módulos fuente.
 - `src/shell.html` — plantilla HTML (HUD, estilos) donde el build inyecta el bundle.
 - `tests/` — pruebas con el runner nativo de Node.

@@ -49,3 +49,13 @@ export function sampleLight(x,y,z,actor=null,out=null,lights=ART.LIGHTS,boxes=SH
   }
   return best;
 }
+
+// Runtime lights share the authored data. Off is represented by zero reach,
+// never by changing the color post-process or by maintaining a separate AI rig.
+export function createLightRig(lights=ART.LIGHTS){return lights.map(light=>light.slice());}
+export function setLightEnabled(rig,index,enabled,authored=ART.LIGHTS){
+  if(!rig[index]||!authored[index])return false;
+  rig[index][3]=enabled?authored[index][3]:0;
+  return true;
+}
+export function isLightEnabled(rig,index){return (rig[index]?.[3]??0)>0;}

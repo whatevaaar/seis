@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sdBox, lightFalloff, traceLight, sampleLight } from "../src/game/light.js";
+import { sdBox, lightFalloff, traceLight, sampleLight, createLightRig, setLightEnabled, isLightEnabled } from "../src/game/light.js";
 import { ROOM_BOXES, SHADOW_BOXES } from "../src/scene/hotel.js";
 test("signed box distance is negative inside and positive outside", () => {
   assert.equal(sdBox(0,0,0,0,0,0,1,1,1), -1);
@@ -36,4 +36,17 @@ test("authored room threshold blocks the walls but leaves an open doorway", () =
   assert.ok(ROOM_BOXES.length>0 && SHADOW_BOXES.length>=ROOM_BOXES.length);
   assert.equal(traceLight(3,1.6,2,0,0,1,4),0);
   assert.ok(traceLight(0,1.6,2,0,0,1,4)>.9);
+});
+
+test("runtime light toggle removes exposure and restores authored intensity",()=>{
+  const source=[[0,1,2,10]],rig=createLightRig(source);
+  const initial=sampleLight(0,1,0,null,null,rig,[]);
+  assert.ok(initial>0);
+  assert.equal(setLightEnabled(rig,0,false,source),true);
+  assert.equal(isLightEnabled(rig,0),false);
+  assert.equal(sampleLight(0,1,0,null,null,rig,[]),0);
+  assert.equal(source[0][3],10);
+  assert.equal(setLightEnabled(rig,0,true,source),true);
+  assert.equal(isLightEnabled(rig,0),true);
+  assert.equal(sampleLight(0,1,0,null,null,rig,[]),initial);
 });

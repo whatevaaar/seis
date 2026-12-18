@@ -49,10 +49,29 @@ Priorizar una escena de prueba que funcione antes de multiplicar escenarios.
 sonido percibido, velocidad de recarga y ergonomía de ambos mappings. Se
 mantiene una escena pequeña para calibrar antes de añadir armas.
 
+## Fase 3 — duelo legible y percepción
+
+- El Traje acumula confianza visual con distancia, LOS y exposición. El
+  fogonazo facilita detección; perder LOS rompe contacto. Memoria limitada
+  de la última posición y de sonidos cercanos. No puede consultar la posición
+  oculta ni saber que recargas sin evidencia visual o auditiva.
+- Ruta A* sobre el espacio transitable real, calculada al cambiar cobertura,
+  suavizada con comprobación de segmentos. Intenta elegir cobertura aproximadamente
+  a siete metros del último contacto, o patrulla hacia recepción si no lo tiene.
+- Peeks de duración legible, reacción tras adquirir contacto, seis disparos
+  antes de un periodo de recarga de 2.3 s. Los pasos y manipulación del enemigo
+  son espaciales, reproducidos localmente y no dependen de los del jugador.
+- Primer interruptor físico: E cerca del de recepción cambia una luz real de
+  la misma configuración de CPU y WGSL, incluyendo la fuente visible; reiniciar
+  restaura el circuito. La recarga sigue respondiendo a la luz local.
+- Pruebas de confianza, sonido ocluido, memoria que expira, colisiones en rutas
+  y cambio reversible de luz. Los valores son provisionales para playtest.
+
+**Pendiente de playtest:** comportamiento envolvente del enemigo, orientación
+del modelo, efectividad de ventanas de asomo/recarga, balance de distancia y
+acústica. Un solo circuito de luz en esta fase, no un sistema eléctrico global.
+
 ## Fases siguientes — pendientes
-- **3 / Duelo:** movimiento pesado con intención, cañonazos con contraste
-  acústico y visual, cobertura que marca el ritmo, enemigo que telegrafía y
-  toma decisiones por percepción en lugar de conocer el estado interno.
 - **4 / Light gameplay:** medir y afinar visibilidad recíproca, coste de
   manipular el arma en la penumbra, opciones de diseño de escena.
 - **5 / Vertical slice narrativo:** extraer configuración de encuentros,
