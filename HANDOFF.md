@@ -1,5 +1,7 @@
 # SEIS — Handoff / Dev Brief (Vertical Slice)
 
+> Documento histórico del prototipo. Ver [rediseño por fases](docs/REDESIGN_PHASES.md) para la nueva dirección.
+
 > **Codename provisional: SEIS** (seis balas = el juego entero).
 > Un FPS 100% web, estética Sin City, donde el tambor del revólver *es* la mecánica.
 > Este documento es a la vez la biblia de diseño y el prompt de desarrollo del vertical slice.
