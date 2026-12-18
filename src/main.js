@@ -20,6 +20,8 @@ import { createPerception, resetPerception, observe, hear, knowsReload } from ".
 import { findRoute, clearSegment } from "./game/navigation.js";
 import { createStory, dispatchStory, tickStory, resetStory, storyCheckpoint } from "./game/story.js";
 import { CHAPTER } from "./scene/chapter01.js";
+import { createMetrics, recordGunMetric, recordFrameMetric, metricsSnapshot } from "./game/metrics.js";
+import { normalizePreferences, motionScale, flashScale } from "./game/preferences.js";
 import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight, RECEPTION_SWITCH } from "./scene/hotel.js";
 import {
   createGun, resetGun, isWeaponReady, fireRound, RELOAD_STEPS, RELOAD_BINDINGS, reloadPose,
@@ -50,6 +52,26 @@ const bindingLabel=document.querySelector(".binding");
 const reloadHelpEl=document.getElementById("reload-help");
 const soundEnabledEl=document.getElementById("sound-enabled");
 const sound=createSound();
+let preferences=normalizePreferences();
+try{preferences=normalizePreferences(JSON.parse(localStorage.getItem("seis:preferences")??"{}")??{});}catch{ /* optional storage */ }
+let metrics=createMetrics();
+const attemptHistory=[];
+const sensitivityEl=document.getElementById("sensitivity");
+const volumeEl=document.getElementById("volume");
+const motionEl=document.getElementById("low-motion");
+const flashEl=document.getElementById("low-flash");
+sensitivityEl.value=preferences.sensitivity;
+volumeEl.value=preferences.volume;
+motionEl.checked=preferences.lowMotion;
+flashEl.checked=preferences.lowFlash;
+sound.setVolume(preferences.volume);
+function changePreferences(){
+  preferences=normalizePreferences({sensitivity:Number(sensitivityEl.value),volume:Number(volumeEl.value),
+    lowMotion:motionEl.checked,lowFlash:flashEl.checked});
+  sound.setVolume(preferences.volume);
+  try{localStorage.setItem("seis:preferences",JSON.stringify(preferences));}catch{ /* optional storage */ }
+}
+for(const option of [sensitivityEl,volumeEl,motionEl,flashEl])option.addEventListener("input",changePreferences);
 const activeLights=createLightRig();
 const interactEl=document.getElementById("interact");
 const storyEl=document.getElementById("story");
@@ -405,7 +427,7 @@ const trajePose={crouch:0, armT:0, flashT:0};
 // the flash-star verts collapse to a point unless flashT>0.
 function writeTrajeArr(tx,tz){
   const crouchDrop=trajePose.crouch*0.42;   // how far the duck lowers the mesh (world units)
-  const armT=trajePose.armT, flashT=trajePose.flashT;
+  const armT=trajePose.armT, flashT=trajePose.flashT*flashScale(preferences);
   for(let i=0;i<TRAJE_V;i++){
     const o=i*7, s=trajeLocal;
     const vend=o;                            // this vert's float offset
@@ -1224,6 +1246,7 @@ let reloadHelp=false;
 let lastReloadCue="";
 function onGunEvent(event,detail){
   sound.cue(event,detail);
+  recordGunMetric(metrics,event,gun.loaded);
   if(event==="fired")hearPlayer("shot");
   if(event==="dry")hearPlayer("dry");
   if(event==="started"||event==="stepAccepted"||event==="closing")hearPlayer("reload");
@@ -1324,6 +1347,7 @@ function doHitscan(){
     }
     // VISIBLE FEEDBACK: flinch/stagger so the player KNOWS the hit landed.
     traje.flinch=1;
+    metrics.hits++;
     traje.hp-=1;
     if(traje.hp<=0)trajeDeath(hx,hy,hz);
     return;
@@ -1365,6 +1389,9 @@ let deathT=0;                       // >0 while the death screen holds before re
 function playerDeath(){
   if(player.dead)return;
   player.dead=true; deathT=0;clearKeys();
+  metrics.outcome="dead";
+  metrics.deathDuring=Math.hypot(player.vel[0],player.vel[2])>.5?"moving":"aiming";
+  if(gun.reloading)metrics.deathDuring="reload";
   flashMsg("ESTÁS MUERTO — ENTER",1e9,"#d4111a");
 }
 // player killed El Traje: satisfying drop + a pool of blood, encounter won.
@@ -1486,8 +1513,8 @@ document.addEventListener("pointerlockchange",()=>{
 window.addEventListener("blur",clearKeys);
 document.addEventListener("mousemove",(e)=>{
   if(!pointerLocked||player.dead||story.completed)return;
-  player.yaw-=e.movementX*T.MOUSE_SENS;
-  player.pitch-=e.movementY*T.MOUSE_SENS;
+  player.yaw-=e.movementX*T.MOUSE_SENS*preferences.sensitivity;
+  player.pitch-=e.movementY*T.MOUSE_SENS*preferences.sensitivity;
   const lim=Math.PI/2-0.05;
   if(player.pitch>lim)player.pitch=lim;
   if(player.pitch<-lim)player.pitch=-lim;
@@ -1544,6 +1571,7 @@ function interact(){
   if(dispatchStory(story,{type:"interacted",target:object.id}))sound.cue("index");
   if(story.completed){
     clearKeys();
+    metrics.outcome="completed";
     try{localStorage.setItem("seis:last-completed",JSON.stringify(storyCheckpoint(story)));}catch{ /* storage is optional */ }
   }
 }
@@ -1558,6 +1586,9 @@ function updateStory(dt){
   tickStory(story,dt);
 }
 function resetEncounter(){
+  attemptHistory.push(metricsSnapshot(metrics));
+  if(attemptHistory.length>10)attemptHistory.shift();
+  metrics=createMetrics(metrics.attempt+1);
   player.pos[0]=0;player.pos[1]=T.EYE_HEIGHT;player.pos[2]=0;
   player.vel[0]=player.vel[1]=player.vel[2]=0;
   // SPAWN FACES DOWN THE ALLEY (+z). yaw=PI makes camera-forward +z so the
@@ -1640,7 +1671,7 @@ function updateMovement(dt){
     if(player.stepDistance>=1.4){
       player.stepDistance-=1.4;
       sound.footstep(0,sprint ? .16 : .09);
-      hearPlayer("step");
+      hearPlayer(sprint?"sprint":"step");
     }
   }
 }
@@ -1705,8 +1736,9 @@ function updateCamera(dt){
   player.bobBlend+=(moveAmt-player.bobBlend)*Math.min(1,5*dt);   // slower ease = heavier
   if(player.onGround)player.bobPhase+=dt*T.BOB_FREQ*Math.PI*2*(0.7+moveAmt*0.5);
   // vertical: tiny, single-frequency, |sin| so weight settles each step (no bounce up)
-  const bobV=-Math.abs(Math.sin(player.bobPhase))*T.BOB_AMP_V*player.bobBlend;
-  const bobH=Math.sin(player.bobPhase)*T.BOB_AMP_H*player.bobBlend;
+  const motion=motionScale(preferences);
+  const bobV=-Math.abs(Math.sin(player.bobPhase))*T.BOB_AMP_V*player.bobBlend*motion;
+  const bobH=Math.sin(player.bobPhase)*T.BOB_AMP_H*player.bobBlend*motion;
 
   // weapon sway lags the look (inertia)
   player.weaponSwayX+=((-player.recoilYaw*4)-player.weaponSwayX)*Math.min(1,6*dt);
@@ -1723,7 +1755,7 @@ function updateCamera(dt){
   vcross(cam.up,cam.fwd,cam.right); // note order gives up-ish; normalize
   // eye position with bob offset (bob applied along right/up)
   cam.eye[0]=player.pos[0]+cam.right[0]*bobH;
-  cam.eye[1]=player.pos[1]+bobV - player.landDip*0.3;
+  cam.eye[1]=player.pos[1]+bobV - player.landDip*0.3*motion;
   cam.eye[2]=player.pos[2]+cam.right[2]*bobH;
 }
 
@@ -1794,11 +1826,11 @@ function render(dt){
   sceneData.set(viewProj,0);
   sceneData.set(lightVP,16);
   sceneData[32]=lightDir[0];sceneData[33]=lightDir[1];sceneData[34]=lightDir[2];sceneData[35]=0;
-  sceneData[36]=cam.eye[0];sceneData[37]=cam.eye[1];sceneData[38]=cam.eye[2];sceneData[39]=gun.muzzle>0?1:0;
+  sceneData[36]=cam.eye[0];sceneData[37]=cam.eye[1];sceneData[38]=cam.eye[2];sceneData[39]=gun.muzzle>0?flashScale(preferences):0;
   // params.z = El Traje outline-shell normal push (world units). The world shader
   // ignores params.z for the body, so it only affects the figure's inverted-hull outline.
   // params.w = reception lamp circuit (CPU perception and WGSL use the same switch).
-  sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=traje.muzzle>0?1:0;
+  sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=traje.muzzle>0?flashScale(preferences):0;
   sceneData[43]=isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX)?1:0;
   // traje dynamic SDF: current leaned world x/z (feet y=0), top height, alive flag.
   // Lets the world-shader ray-march produce El Traje's REAL cast shadow on the floor.
@@ -1974,7 +2006,7 @@ function updateGun(){
   // scale the WHITE MUZZLE-FLASH STAR: full on the fire frame(s), collapsed to a point
   // (invisible) otherwise. Hard on/off => a 1-2 frame action mark. No allocation.
   {
-    const fs=(gun.muzzle>0)?1.0:0.0;
+    const fs=(gun.muzzle>0)?flashScale(preferences):0;
     const cx=GUN_MUZZLE[0], cy=GUN_MUZZLE[1], cz=GUN_MUZZLE[2];
     let bi=0;
     for(const [a,b] of gunFlashIdx){
@@ -1999,12 +2031,12 @@ function updateGun(){
   const GS=0.44;                               // overall gun scale (mesh is ~1.6u long)
   // place: x right, y down, z forward (negative). Sits low-right, barrel down-alley.
   // py raised so the fat cylinder/drum (the hero detail) clears the bottom of frame.
-  const px= 0.18-open*.08 + player.weaponSwayX*0.5;
+  const px= 0.18-open*.08 + player.weaponSwayX*0.5*motionScale(preferences);
   const py= -0.16+open*.10 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
-            - player.weaponSwayY*0.4;
+            - player.weaponSwayY*0.4*motionScale(preferences);
   const pz= -0.49-open*.14 + player.weaponRise*0.3;
   // apply a little pitch from recoil to tilt the muzzle up
-  const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3-open*.24;
+  const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3*motionScale(preferences)-open*.24;
   const ct=Math.cos(-tilt),st=Math.sin(-tilt);
   // base yaw cant (barrel angled slightly left-across-frame) + reload swing-out.
   const openYaw=open*0.68 + 0.12;        // 0.12 = canted ready pose
@@ -2030,7 +2062,7 @@ function updateGun(){
   gunData[34] = (lx*cam.fwd[0]+ly*cam.fwd[1]+lz*cam.fwd[2]) * -1;
   gunData[35]=playerLight[3];
   gunData[36]=timeAcc;gunData[37]=0;gunData[38]=0;
-  gunData[39]=gun.muzzle>0?1:0;
+  gunData[39]=gun.muzzle>0?flashScale(preferences):0;
   device.queue.writeBuffer(gunUBO,0,gunData);
 }
 
@@ -2045,13 +2077,13 @@ function flashMsg(text,hold,color){
 }
 function updateHUD(dt){
   if(hitFade>0){hitFade=Math.max(0,hitFade-dt*2.4);   // lingers a touch longer = brutal
-    hitEl.style.opacity=hitFade;
+    hitEl.style.opacity=hitFade*flashScale(preferences);
     // strong red vignette: dark red edges driving well inward on a hard hit
     const a=hitFade*0.85;
     hitEl.style.background="radial-gradient(ellipse at center,rgba(150,0,0,0.0) 28%,rgba(190,0,0,"+(a*0.55)+") 62%,rgba(210,0,0,"+a+") 100%)";}
   // directional damage indicator fades with the flash; angle set in hitPlayer()
   if(dmgDirFade>0){dmgDirFade=Math.max(0,dmgDirFade-dt*1.6);
-    dmgDirEl.style.opacity=dmgDirFade;
+    dmgDirEl.style.opacity=dmgDirFade*flashScale(preferences);
     dmgDirEl.style.transform="translate(-50%,-50%) rotate("+dmgDirAngle+"deg)";}
   if(msgHold>0){msgHold-=dt;}
   else if(msgFade>0){msgFade=Math.max(0,msgFade-dt*2);}
@@ -2101,9 +2133,9 @@ function updateStealthCue(dt){
   const hidden=1-_stenSmooth;                      // 0 exposed .. 1 hidden
   // EDGE VIGNETTE: darkens the frame as you tuck into shadow (feel of being unseen).
   stenEl.style.opacity=(hidden*0.22).toFixed(3);
-  // STATE BADGE: three readable noir states. Color stays restrained (no garish green).
-  if(_stenSmooth<0.33){ stlblEl.textContent="OCULTO";    stlblEl.style.color="#d0d0d0"; }
-  else if(_stenSmooth<0.70){ stlblEl.textContent="EN SOMBRA"; stlblEl.style.color="#b9b9b9"; }
+  // STATE BADGE: these describe exposure, never promise invisibility. Color stays restrained (no garish green).
+  if(_stenSmooth<0.33){ stlblEl.textContent="EN SOMBRA";    stlblEl.style.color="#d0d0d0"; }
+  else if(_stenSmooth<0.70){ stlblEl.textContent="EN PENUMBRA"; stlblEl.style.color="#b9b9b9"; }
   else { stlblEl.textContent="EXPUESTO"; stlblEl.style.color="#ececec"; }   // exposed = bright neutral
   // badge is faintest when fully exposed-and-safe-looking; a touch brighter in shadow
   // or when the danger (EXPUESTO) state is active, so the player clocks the change.
@@ -2120,12 +2152,15 @@ function frame(now){
   if(!device)return;
   let dt=(now-last)/1000; last=now;
   if(!(dt>0))dt=0.016;
+  const rawDt=dt;
   if(dt>0.05)dt=0.05;   // clamp big hitches
 
   if(pointerLocked && !player.dead && !story.completed){
     updateMovement(dt);
     updateReload(dt);
     updateTraje(dt);
+    recordFrameMetric(metrics,dt,rawDt,{exposure:player.exposure,reloading:gun.reloading,
+      contact:traje.acquired,aiState:traje.state});
     updateStory(dt);
   } else if(pointerLocked && story.completed){
     updateStory(dt);
@@ -2149,6 +2184,7 @@ function frame(now){
    decal + camera transform for the screenshot.
    ------------------------------------------------------------------------ */
 // READ-ONLY live state probe for the capture harness (no gameplay mutation).
+window.__metrics=()=>({current:metricsSnapshot(metrics),previous:attemptHistory.map(attempt=>({...attempt}))});
 window.__peek = function(){
   return {
     px:+player.pos[0].toFixed(2), py:+player.pos[1].toFixed(2), pz:+player.pos[2].toFixed(2),

@@ -3,10 +3,10 @@
    ------------------------------------------------------------------------ */
 export const T = {
   /* --- movement / weight --- */
-  MOVE_ACCEL        : 64.0,   // ground accel (u/s^2) — how fast you reach speed
-  MOVE_MAX          : 5.2,    // walk top speed (u/s)
-  SPRINT_MAX        : 8.0,    // sprint top speed
-  GROUND_FRICTION   : 10.0,   // deceleration when no input (higher = snappier stop)
+  MOVE_ACCEL        : 32.0,   // ground accel (u/s^2) — how fast you reach speed
+  MOVE_MAX          : 4.6,    // walk top speed (u/s)
+  SPRINT_MAX        : 6.8,    // sprint top speed
+  GROUND_FRICTION   : 15.0,   // deceleration when no input (higher = snappier stop)
   AIR_ACCEL         : 10.0,   // weak air control (keeps it grounded, not floaty)
   GRAVITY           : 24.0,   // strong gravity = heavy fall, no moon-jumps
   JUMP_VEL          : 7.2,

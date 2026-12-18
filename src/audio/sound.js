@@ -6,14 +6,16 @@ const IMPACTS={
   ready:[1150,.04,.09], stepRejected:[180,.08,.07], dry:[650,.045,.09],
 };
 export function createSound(){
-  let ctx=null,master=null,noise=null,rainGain=null,enabled=true,ambience=false;
-  function setEnabled(value){enabled=value;if(master)master.gain.value=enabled ? .65 : 0;}
+  let ctx=null,master=null,noise=null,rainGain=null,enabled=true,ambience=false,volume=.8;
+  function updateVolume(){if(master)master.gain.value=enabled ? .8*volume : 0;}
+  function setEnabled(value){enabled=value;updateVolume();}
+  function setVolume(value){volume=value;updateVolume();}
   async function resume(){
     try{
       if(!ctx){
         if(!globalThis.AudioContext)return false;
         ctx=new globalThis.AudioContext();
-        master=ctx.createGain();master.gain.value=enabled ? .65 : 0;
+        master=ctx.createGain();updateVolume();
         const limiter=ctx.createDynamicsCompressor();
         limiter.threshold.value=-16;limiter.ratio.value=8;
         master.connect(limiter);limiter.connect(ctx.destination);
@@ -52,14 +54,14 @@ export function createSound(){
     gain.gain.setValueAtTime(Math.max(.001,level),now);
     gain.gain.exponentialRampToValueAtTime(.001,now+duration);
     source.connect(filter);filter.connect(gain);gain.connect(out);
-    source.start(now);source.stop(now+duration);
+    source.start(now);source.stop(now+duration);return source;
   }
   function tone(out,freq,duration,level){
     const now=ctx.currentTime;
     const osc=ctx.createOscillator(),gain=ctx.createGain();
     osc.frequency.setValueAtTime(freq,now);osc.frequency.exponentialRampToValueAtTime(freq*.48,now+duration);
     gain.gain.setValueAtTime(level,now);gain.gain.exponentialRampToValueAtTime(.001,now+duration);
-    osc.connect(gain);gain.connect(out);osc.start();osc.stop(now+duration);
+    osc.connect(gain);gain.connect(out);osc.start();osc.stop(now+duration);return osc;
   }
   function cue(event,detail,pan=0,distance=0){
     if(!enabled||ctx?.state!=="running")return;
@@ -69,7 +71,8 @@ export function createSound(){
     const out=distance>0?channel(pan):master;
     const volume=level/(1+distance*.12);
     burst(out,freq,duration,volume);
-    tone(out,freq*.58,duration,volume*.35);
+    const tail=tone(out,freq*.58,duration,volume*.35);
+    if(out!==master)tail.onended=()=>out.disconnect();
   }
   function shot(pan=0,distance=0){
     if(!enabled||ctx?.state!=="running")return;
@@ -78,13 +81,13 @@ export function createSound(){
     burst(out,480,.26,.38*volume,"lowpass");
     tone(out,92,.22,.32*volume);
     burst(out,700,.30,.16*volume,"lowpass",.085);
-    burst(out,450,.36,.09*volume,"lowpass",.17);
+    burst(out,450,.36,.09*volume,"lowpass",.17).onended=()=>out.disconnect();
   }
   function footstep(pan=0,volume=.10){
     if(!enabled||ctx?.state!=="running")return;
     const out=channel(pan);
-    burst(out,320,.11,volume,"lowpass");
+    burst(out,320,.11,volume,"lowpass").onended=()=>out.disconnect();
     burst(out,1400,.045,volume*.35);
   }
-  return {resume,setEnabled,setAmbience,cue,shot,footstep};
+  return {resume,setEnabled,setVolume,setAmbience,cue,shot,footstep};
 }

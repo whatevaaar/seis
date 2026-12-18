@@ -88,13 +88,20 @@ acústica. Un solo circuito de luz en esta fase, no un sistema eléctrico global
   de captura: entrada, salida bloqueada, registro, hitscan, resolución,
   salida y reinicio. No sustituye un playtest de inicio a fin.
 
-## Fase 5 — pendiente de calibración y polish
+## Fase 5 — polish técnico e instrumentación
 
-- Medir duración, FPS, estabilidad temporal y acústica en GPU física; afinar
-  visibilidad, movimiento, legibilidad de siluetas y ventanas de asomo.
-- Accesibilidad adicional (sensibilidad, reducción de sacudidas y destellos)
-  e instrumentación local; no crear un nuevo capítulo hasta validar el primero.
-- Documentar decisiones del pipeline, FSM, iluminación y runtime de escena.
+- Menú con sensibilidad, volumen, reducción de balanceo cosmético y destellos;
+  preferencias locales validadas. Recoil y señales de la IA se mantienen.
+- Movimiento provisional: menor aceleración y velocidad máxima, frenado más
+  rápido para darle peso sin patinar. La carrera emite pasos más audibles.
+- Métricas locales del intento actual y diez previos: disparos/aciertos,
+  recargas, exposición, detección, transiciones, resultado y tiempos de frame.
+- Desconexión de canales espaciales de audio al terminar cada efecto.
+- Decisiones técnicas registradas en [ADR](ADR.md).
+
+**Gate pendiente:** playtest repetido en GPU y audio reales, duración percibida,
+estabilidad temporal, ergonomía, dificultad, orientación/animaciones de enemigo,
+y fidelidad visual. No crear otro capítulo hasta validar el primero.
 
 No introducir un motor nuevo sin medir primero el coste y los límites reales
 del pipeline WebGPU actual. Cada fase debe conservar los tests, regenerar
