@@ -57,9 +57,10 @@ export const T = {
   TRAJE_DMG         : 1,      // damage El Traje deals per hit (in HP units)
   // Peek / fire rhythm (ms -> stored in seconds). These own the "human reaction"
   // feel: how long it exposes before firing, and how long between peeks.
-  AI_PEEK_TIME      : 1.05,   // s the silhouette stays leaned out & vulnerable (the TELL window)
+  AI_PEEK_TIME      : 1.20,   // s the silhouette stays leaned out & vulnerable (the TELL window)
   AI_PEEK_LEAN      : 0.24,   // s to lean out (telegraph) before the expose window opens
   AI_PEEK_COOLDOWN  : 1.25,    // s hidden behind cover between peeks (cautious baseline)
+  AI_WINDUP_TIME    : 0.18,   // visible weapon raise before a shot; cancelled by lost contact
   AI_REACTION       : 0.22,   // s after exposing before it can fire (readable reaction delay)
   AI_FIRE_COOLDOWN  : 0.55,   // s between its shots while exposed
   AI_ACCURACY       : 0.72,   // base hit chance per shot when it has LOS (0..1)
@@ -130,7 +131,6 @@ export const ART = {
     [ 0.0, 2.4, 57.5, 25.0],
   ],
   HERO_LIGHT_IDX: 4,
-  SWITCH_LIGHT_IDX: 1,
   KEY_DIR_X:0.0, KEY_DIR_Y:-0.34, KEY_DIR_Z:-0.94,
   LIGHT_RANGE_SOFT:0.50,
   SHADOW_STEPS:40,

@@ -3,7 +3,7 @@
 export const HOTEL = Object.freeze({halfWidth:5.4, length:60, height:4.6});
 export const COVER_SPOTS = [
   [-3.2, 8, "pillar"], [3.0, 13, "pillar"],
-  [1.0, 20, "crate"], [-2.4, 22, "table"],
+  [1.0, 20, "crate"], [-2.4, 22, "table"], [0,25.6,"screen"],
   [-4.0, 27, "pillar"], [3.4, 30, "crate"],
   [0.4, 36, "table"], [-1.8, 40, "crate"],
   [3.0, 45, "pillar"], [-3.4, 48, "crate"],
@@ -18,6 +18,7 @@ export const ROOM_BOXES = [
   [-5.25,0,16.0,-4.28,1.15,18.2, 8],
   [-5.25,0,31.6,-4.3,0.95,33.7, 8],
 ];
+export const SERVICE_SCREEN=Object.freeze({halfWidth:.84,halfDepth:.32,height:2.35});
 export const crateHeight = (x,z)=>1.1+((x*z)%5)*0.08;
 const proxy=([x0,y0,z0,x1,y1,z1])=>[
   (x0+x1)/2,(y0+y1)/2,(z0+z1)/2,
@@ -29,6 +30,7 @@ export const SHADOW_BOXES = [
   ...ROOM_BOXES.map(proxy),
   ...COVER_SPOTS.map(([x,z,kind])=>{
     if(kind==="pillar") return [x,2.3,z,0.45,2.3,0.45];
+    if(kind==="screen")return [x,SERVICE_SCREEN.height/2,z,SERVICE_SCREEN.halfWidth,SERVICE_SCREEN.height/2,SERVICE_SCREEN.halfDepth];
     if(kind==="crate"){
       const h=crateHeight(x,z)+0.75;
       return [x,h/2,z,0.65,h/2,0.65];
@@ -37,5 +39,8 @@ export const SHADOW_BOXES = [
   }),
 ];
 
-// One authored switch for the reception lamp, on the wall before the desk.
-export const RECEPTION_SWITCH=Object.freeze({x:5.20,y:1.35,z:6.7,reach:1.8});
+// Physical switches refer to light indices in the shared authored rig.
+export const LIGHT_SWITCHES=Object.freeze([
+  Object.freeze({id:"reception_lamp",lightIndex:1,x:5.20,y:1.35,z:6.7,reach:1.8}),
+  Object.freeze({id:"service_lamp",lightIndex:2,x:-5.20,y:1.35,z:23.8,reach:1.8}),
+]);

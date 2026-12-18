@@ -59,3 +59,9 @@ export function setLightEnabled(rig,index,enabled,authored=ART.LIGHTS){
   return true;
 }
 export function isLightEnabled(rig,index){return (rig[index]?.[3]??0)>0;}
+
+// Encoded as a small exact integer in a float uniform; WGSL uses the same bit
+// positions as the CPU rig. Off lamps have zero radius in sampleLight().
+export function enabledLightMask(rig){
+  return rig.reduce((mask,light,index)=>mask+(light[3]>0?2**index:0),0);
+}
