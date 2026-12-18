@@ -24,7 +24,11 @@ import { PRESSURE, hitChance, combatIntent, pursuitCandidates } from "./game/pre
 import { createInteraction, cancelInteraction, startInteraction, advanceInteraction } from "./game/interaction.js";
 import { findRoute, clearSegment } from "./game/navigation.js";
 import { createStory, dispatchStory, tickStory, resetStory, storyCheckpoint } from "./game/story.js";
-import { CHAPTER } from "./scene/chapter01.js";
+import { LEVELS, requiredFlags, nextMission } from "./scene/levels.js";
+import { DEPOT_BOXES, depotObjective } from "./scene/depot.js";
+import { ACTOR_TOP, PIVOTS, buildTrajeModel } from "./scene/trajeModel.js";
+import { intersectMesh, createWounds, addWound, resetWounds } from "./game/surface.js";
+import { breathingSway } from "./game/feel.js";
 import { createMetrics, recordGunMetric, recordFrameMetric, metricsSnapshot } from "./game/metrics.js";
 import { normalizePreferences, motionScale, flashScale } from "./game/preferences.js";
 import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight, LIGHT_SWITCHES, SERVICE_SCREEN } from "./scene/hotel.js";
@@ -78,20 +82,24 @@ function changePreferences(){
   try{localStorage.setItem("seis:preferences",JSON.stringify(preferences));}catch{ /* optional storage */ }
 }
 for(const option of [sensitivityEl,volumeEl,motionEl,flashEl])option.addEventListener("input",changePreferences);
-const activeLights=createLightRig();
+let levelIndex=0,activeLevel=LEVELS[0],activeLights=createLightRig(activeLevel.lights);
+const brokenLights=new Set();
+const missionSelect=document.getElementById("mission-select");
+let breathPhase=0,breathEffort=0;
+const breath={yaw:0,pitch:0};
 const interactEl=document.getElementById("interact");
 const storyEl=document.getElementById("story");
 const speakerEl=document.getElementById("speaker");
 const beatEl=document.getElementById("beat");
 const objectiveEl=document.getElementById("objective");
 const endingEl=document.getElementById("ending");
-const story=createStory(CHAPTER);
+const story=createStory(activeLevel.chapter);
 const interaction=createInteraction();
 const reserveEl=document.getElementById("reserve");
 const healthEl=document.getElementById("health");
 const missionResultEl=document.getElementById("mission-result");
-endingEl.querySelector("strong").textContent=CHAPTER.title.toUpperCase();
-endingEl.querySelector("span").textContent=CHAPTER.endLabel;
+endingEl.querySelector("strong").textContent=activeLevel.chapter.title.toUpperCase();
+endingEl.querySelector("span").textContent="ENTER · SIGUIENTE MISIÓN";
 let lastStoryBeat=null;
 const hitEl=document.getElementById("hit");
 const dmgDirEl=document.getElementById("dmgdir");
@@ -166,7 +174,6 @@ for(let i=0;i<6;i++){const d=document.createElement("div");d.className="ch";
    =========================================================================== */
 const verts=[];                 // temporary during build only
 const colliders=[];             // {min:[x,y,z], max:[...], mat, blood:bool}
-const dummies=[];               // {min,max, hp}
 function pushQuad(a,b,c,d,nx,ny,nz,mat){
   // two triangles a,b,c  a,c,d
   const V=(p)=>verts.push(p[0],p[1],p[2],nx,ny,nz,mat);
@@ -305,7 +312,7 @@ for(let li=0;li<ART.LIGHTS.length;li++){
   if(li===ART.HERO_LIGHT_IDX)continue;
   const [lx,ly,lz]=ART.LIGHTS[li];
   box(lx-.36,ly+.045,lz-.32,lx+.36,ly+.17,lz+.32,9,false,false);
-  box(lx-.25,ly-.04,lz-.22,lx+.25,ly+.05,lz+.22,LIGHT_SWITCHES.some(sw=>sw.lightIndex===li)?20+li:6,false,false);
+  lampFixture(lx,ly,lz,li);
   box(lx-.035,ly+.17,lz-.035,lx+.035,HT,lz+.035,9,false,false);
 }
 // Each switch's visible face is driven by its corresponding circuit bit.
@@ -314,203 +321,95 @@ for(const sw of LIGHT_SWITCHES){
   box(Math.min(sw.x,wallX),sw.y-.14,sw.z-.09,Math.max(sw.x,wallX),sw.y+.14,sw.z+.09,8,false,false);
   box(Math.min(faceX,sw.x),sw.y-.04,sw.z-.025,Math.max(faceX,sw.x),sw.y+.04,sw.z+.025,20+sw.lightIndex,false,false);
 }
-/* ---- the DUMMY: hatted noir silhouette placeholder for "El Traje" ---- */
-function makeDummy(x,z){
-  const y0=0;
-  const b0=[x-0.30,y0,z-0.18], b1=[x+0.30,1.05,z+0.18];      // legs block
-  box(b0[0],b0[1],b0[2], b1[0],b1[1],b1[2], 4, false, true); // legs
-  box(x-0.38,1.05,z-0.22, x+0.38,2.00,z+0.22, 4, false, true);// torso (coat)
-  box(x-0.33,2.00,z-0.33, x+0.33,2.00,z+0.33, 4, false, true);// shoulders (flat-ish)
-  box(x-0.16,2.02,z-0.16, x+0.16,2.42,z+0.16, 4, false, true);// head/neck
-  // hat: brim + crown (the instantly-readable signature)
-  box(x-0.40,2.42,z-0.40, x+0.40,2.50,z+0.40, 5, false, true);// brim
-  box(x-0.22,2.50,z-0.22, x+0.22,2.78,z+0.22, 5, false, true);// crown
-  // one big collider box covering the whole dummy for hitscan + player block
-  const d={min:[x-0.42,0,z-0.42],max:[x+0.42,2.78,z+0.42],mat:4,blood:true,hp:240};
-  colliders.push(d);dummies.push(d);
+function lampFixture(x,y,z,index){
+  box(x-.25,y-.07,z-.23,x+.25,y+.065,z+.23,20+index,true,false);
+  Object.assign(colliders.at(-1),{lampIndex:index,impactOnly:true});
 }
-// NOTE: static dummies removed in Build #2 — replaced by the one DYNAMIC "El Traje"
-// enemy below (its silhouette mesh lives in its own moving vertex buffer so it can
-// lean out of cover and reposition). makeDummy() is kept for reference / future use.
-void makeDummy;
-
-const worldVerts=new Float32Array(verts);
-const worldVertCount=worldVerts.length/7;
+const hotelGeometry={verts:new Float32Array(verts),colliders:colliders.slice(),props:[
+  {start:ammoStart,end:ammoEnd,flag:"ammo_taken"},{start:dossierStart,end:dossierEnd,flag:"evidence"}]};
+verts.length=0;colliders.length=0;
+function buildDepot(){
+  const {halfWidth:w,length:l,height:h}=LEVELS[1].bounds;
+  box(-w,-.2,-4,w,0,l,0);
+  box(-w-.5,0,-4,-w,h,l,1);box(w,0,-4,w+.5,h,l,1);
+  box(-w-.5,0,-4.5,w+.5,h,-4,1);box(-w-.5,0,l,w+.5,h,l+.5,1);
+  box(-w,h,-4,w,h+.3,l,1);
+  for(const b of DEPOT_BOXES)box(...b);
+  // Steel beams, stacked crates, loading bays and corrugated roll-up doors.
+  for(let z=0;z<l;z+=5.5){
+    box(-w,h-.28,z,w,h,z+.22,9,false);
+    for(const x of [-w,w-.18])box(x,0,z,x+.18,h,z+.19,9,false);
+  }
+  for(const z of [6.5,18.5]){
+    for(let y=.6;y<3.4;y+=.7)for(const x of [-2.3,2.26])box(x,y,z,x+.04,y+.045,z+7.5,9,false);
+    for(let k=0;k<7;k++)for(const x of [-2.3,2.25])box(x,.0,z+k*1.1,x+.05,3.45,z+k*1.1+.045,9,false);
+  }
+  for(const x of [-5.2,0,5.2]){
+    box(x-1.8,0,l-.12,x+1.8,3.35,l-.03,9,false);
+    for(let y=.18;y<3.2;y+=.22)box(x-1.7,y,l-.18,x+1.7,y+.035,l-.12,3,false);
+  }
+  for(let i=0;i<LEVELS[1].lights.length;i++){
+    const [x,y,z]=LEVELS[1].lights[i];box(x-.41,y+.06,z-.28,x+.41,y+.20,z+.28,9,false);
+    box(x-.035,y+.2,z-.035,x+.035,h,z+.035,9,false);lampFixture(x,y,z,i);
+  }
+  for(const sw of LEVELS[1].switches){
+    box(sw.x-.04,sw.y-.14,sw.z-.09,sw.x+.04,sw.y+.14,sw.z+.09,9,false);
+    box(sw.x-.051,sw.y-.04,sw.z-.025,sw.x+.051,sw.y+.04,sw.z+.025,20+sw.lightIndex,false);
+  }
+  const props=[];
+  for(const [id,x,y,z] of [["ammo_taken",-7.08,1.06,2.85],["west",-7.24,1.09,7.4],["east",7.22,1.09,28.3]]){
+    const start=verts.length/7;
+    box(x-.24,y,z-.20,x+.24,y+.028,z+.20,6,false);
+    box(x-.18,y+.029,z-.15,x+.18,y+.038,z+.15,8,false);
+    props.push({start,end:verts.length/7,flag:id});
+  }
+  return {verts:new Float32Array(verts),colliders:colliders.slice(),props};
+}
+const geometries=[hotelGeometry,buildDepot()];
+verts.length=0;colliders.length=0;colliders.push(...hotelGeometry.colliders);
+let worldVerts=hotelGeometry.verts,worldVertCount=worldVerts.length/7;
 function drawWorldGeometry(pass){
-  // Props disappear when taken, not just their HUD prompt. The authored
-  // environment stays in one vertex buffer; no GPU allocations mid-attempt.
-  if(!story.flags.ammo_taken&&!story.flags.evidence){pass.draw(worldVertCount);dbg.drawCalls++;return;}
-  pass.draw(ammoStart);dbg.drawCalls++;
-  if(!story.flags.ammo_taken){pass.draw(ammoEnd-ammoStart,1,ammoStart);dbg.drawCalls++;}
-  if(!story.flags.evidence){pass.draw(dossierEnd-dossierStart,1,dossierStart);dbg.drawCalls++;}
-  pass.draw(worldVertCount-dossierEnd,1,dossierEnd);dbg.drawCalls++;
-}
-
-/* ===========================================================================
-   EL TRAJE — the one mirror enemy. Its hatted silhouette mesh is built ONCE in
-   LOCAL space (centered on x/z origin, feet at y=0). Each frame we bake its
-   current world translation into a preallocated dynamic vertex buffer (same
-   7-float layout + materials 4/5 as the static dummies) so it can lean out of
-   cover and reposition. Zero per-frame allocation: all scratch is preallocated.
-   =========================================================================== */
-const trajeLocal=[];   // flat [x,y,z,nx,ny,nz,mat, ...] local-space verts (built once)
-function tPushQuad(a,b,c,d,nx,ny,nz,mat){
-  const V=(p)=>trajeLocal.push(p[0],p[1],p[2],nx,ny,nz,mat);
-  V(a);V(b);V(c);V(a);V(c);V(d);
-}
-function tBox(x0,y0,z0,x1,y1,z1,mat){
-  const A=[x0,y0,z0],B=[x1,y0,z0],C=[x1,y0,z1],D=[x0,y0,z1];
-  const E=[x0,y1,z0],F=[x1,y1,z0],G=[x1,y1,z1],H=[x0,y1,z1];
-  tPushQuad(E,H,G,F,0,1,0,mat); tPushQuad(A,B,C,D,0,-1,0,mat);
-  tPushQuad(A,E,F,B,0,0,-1,mat);tPushQuad(D,C,G,H,0,0,1,mat);
-  tPushQuad(A,D,H,E,-1,0,0,mat);tPushQuad(B,F,G,C,1,0,0,mat);
-}
-// NOIR FIGURE silhouette (not a stack of cubes). Built from many thin tapered
-// slabs so, as a black-ink figure against white paper, it reads instantly as a
-// man in a long coat and a brimmed hat: narrow tapered legs, a coat that FLARES
-// out below the waist, a tapered torso, BROAD shoulders, a thin neck, and a REAL
-// fedora (tapered crown + a saddle brim that dips front/back and breaks the head
-// silhouette asymmetrically). Fine vertical slabs chamfer the box feel.
-// A thin tapered helper: stacks short slabs whose half-width lerps top->bottom,
-// giving a chamfered / tapered silhouette instead of one hard orthogonal box.
-function tTaper(x,z,y0,y1,w0,w1,d0,d1,mat,steps){
-  for(let s=0;s<steps;s++){
-    const t0=s/steps, t1=(s+1)/steps;
-    const yy0=y0+(y1-y0)*t0, yy1=y0+(y1-y0)*t1;
-    const ww=w0+(w1-w0)*((t0+t1)*0.5), dd=d0+(d1-d0)*((t0+t1)*0.5);
-    tBox(x-ww,yy0,z-dd, x+ww,yy1,z+dd, mat);
+  let offset=0;
+  for(const prop of geometries[levelIndex].props){
+    const end=story.flags[prop.flag]?prop.start:prop.end;
+    if(end>offset){pass.draw(end-offset,1,offset);dbg.drawCalls++;}
+    offset=prop.end;
   }
+  if(worldVertCount>offset){pass.draw(worldVertCount-offset,1,offset);dbg.drawCalls++;}
 }
-// A free quad from 4 corners + a normal (for the saddle brim that can't be a box).
-function tQuadN(a,b,c,d,nx,ny,nz,mat){ tPushQuad(a,b,c,d,nx,ny,nz,mat); }
-// --- legs: two narrow tapered columns (reads as stance, not a block) ---
-tTaper(-0.14,0, 0   ,1.00, 0.11,0.14, 0.12,0.15, 4, 4);   // left leg
-tTaper( 0.14,0, 0   ,1.00, 0.11,0.14, 0.12,0.15, 4, 4);   // right leg
-// --- the COAT: flares WIDE at the hem (0.50) and tapers to a narrower waist ---
-tTaper(0,0, 0.72,1.32, 0.50,0.30, 0.28,0.20, 4, 9);        // coat skirt (long flaring hem, smooth)
-// --- torso: narrow waist widening up toward the chest/shoulders (the V) ---
-tTaper(0,0, 1.32,1.92, 0.28,0.34, 0.19,0.20, 4, 8);        // coat body (waist->chest, smooth)
-// --- shoulders: the BROADEST point (the menace), a wide flat slab, slightly back ---
-tBox(-0.46,1.90,-0.21, 0.46,2.04, 0.21, 4);                 // shoulder line (broad)
-tTaper(0,0, 2.04,2.14, 0.40,0.22, 0.19,0.13, 4, 2);        // shoulder slope -> neck
-// --- thin neck + head ---
-tBox(-0.085,2.10,-0.085, 0.085,2.24, 0.085, 4);            // neck
-tTaper(0,0, 2.24,2.46, 0.155,0.15, 0.15,0.145, 4, 2);     // head (under the brim)
-// --- REAL FEDORA ---------------------------------------------------------------
-// Tapered crown: a trapezoid pinched at the top (wider at the band, narrower up top),
-// set slightly BACK so the brim tips forward over the face — the fedora read.
-tTaper(0,-0.02, 2.46,2.52, 0.20,0.21, 0.19,0.20, 5, 1);    // hat band (flares slightly over the head)
-tTaper(0,-0.02, 2.52,2.84, 0.21,0.145,0.20,0.145,5, 4);    // crown (pinched trapezoid)
-// Saddle brim: a thin ring that DIPS at the front (-z) and back (+z) and is pulled
-// ASYMMETRIC (wider / lower on the +x key-lit side) so the silhouette is lopsided —
-// a fedora reads from its tilted brim, never a flat UFO disc. Built as 4 trapezoid
-// wedges around the crown, each outer edge dropped below the inner (the dip).
-{
-  const yB=2.49;                        // brim plane at the hat band
-  const iw=0.21, id=0.20;               // inner radius (meets the crown)
-  const oF=0.40, oB=0.44, oLx=0.34, oRx=0.52;  // outer reach: deeper front/back, wide on +x
-  const dipF=-0.10, dipB=-0.085, dipS=-0.05;   // how far each outer edge dips below the band
-  const m=5;
-  // FRONT wedge (toward -z): outer edge dips down over the face.
-  tQuadN([-iw,yB,-id],[iw,yB,-id],[ iw,yB+dipF,-oF],[-iw,yB+dipF,-oF], 0,0.4,-0.9, m);
-  tQuadN([-iw,yB,-id],[-iw,yB+dipF,-oF],[ iw,yB+dipF,-oF],[iw,yB,-id], 0,-0.4,0.9, m); // underside
-  // BACK wedge (toward +z): dips down behind.
-  tQuadN([-iw,yB, id],[-iw,yB+dipB, oB],[ iw,yB+dipB, oB],[iw,yB, id], 0,0.4,0.9, m);
-  tQuadN([-iw,yB, id],[ iw,yB, id],[ iw,yB+dipB, oB],[-iw,yB+dipB, oB], 0,-0.4,-0.9, m); // underside
-  // LEFT wedge (-x): shorter reach.
-  tQuadN([-iw,yB,-id],[-iw,yB+dipS,-oLx],[-iw,yB+dipS, oLx],[-iw,yB, id], -0.9,0.3,0, m);
-  tQuadN([-iw,yB,-id],[-iw,yB, id],[-iw,yB+dipS, oLx],[-iw,yB+dipS,-oLx], 0.9,-0.3,0, m);
-  // RIGHT wedge (+x, the KEY-LIT side): WIDER reach -> asymmetric silhouette.
-  tQuadN([ iw,yB,-id],[ iw,yB, id],[ iw,yB+dipS, oRx],[ iw,yB+dipS,-oRx], 0.9,0.3,0, m);
-  tQuadN([ iw,yB,-id],[ iw,yB+dipS,-oRx],[ iw,yB+dipS, oRx],[ iw,yB, id], -0.9,-0.3,0, m);
-}
-const FIG_END=trajeLocal.length;   // end of the static figure verts (arm/flash follow)
-
-// --- GUN ARM + REVOLVER (shown only when he PEEKS/FIRES; a crouch/peek pose tell).
-//     Built in local space on the +x key-lit side at chest height, pointing -z
-//     (toward the player/alley). writeTrajeArr lerps it out from the body by `armT`.
-const ARM_START=trajeLocal.length;
-{
-  const m=4, ay=1.70;                   // chest height
-  tBox( 0.30,ay-0.06,-0.16, 0.56,ay+0.06,-0.02, m);   // upper arm (out to the side)
-  tBox( 0.44,ay-0.05,-0.42, 0.58,ay+0.05,-0.14, m);   // forearm (toward -z)
-  tBox( 0.47,ay-0.035,-0.60, 0.55,ay+0.035,-0.40, m); // the revolver (barrel bar)
-  tBox( 0.465,ay-0.08,-0.44, 0.555,ay-0.02,-0.36, m); // grip stub
-}
-const ARM_END=trajeLocal.length;
-// local muzzle tip (world-baked each frame for the figure muzzle flash star). Pushed
-// a little forward (-z) and up off the barrel so the white star clears the gun arm.
-const FIG_MUZZLE=[0.51, 1.72, -0.74];
-
-// --- WHITE MUZZLE-FLASH STAR (mat 7: a privileged white action-mark). A hard-edged
-//     spiked star at the gun tip, scaled 0->1 by `flashT` for 1-2 frames on fire.
-const FLASH_START=trajeLocal.length;
-{
-  const m=7, cx=FIG_MUZZLE[0], cy=FIG_MUZZLE[1], cz=FIG_MUZZLE[2]-0.04;
-  // billboard-ish star in the x/y plane facing -z: alternating long/short spikes.
-  const spikes=6;
-  for(let s=0;s<spikes;s++){
-    const a0=(s/spikes)*Math.PI*2, a1=((s+0.5)/spikes)*Math.PI*2, a2=((s+1)/spikes)*Math.PI*2;
-    const R=0.30, r=0.10;               // long spike / inner notch (unit; scaled per-frame)
-    const p0=[cx+Math.cos(a0)*R, cy+Math.sin(a0)*R, cz];
-    const p1=[cx+Math.cos(a1)*r, cy+Math.sin(a1)*r, cz];
-    const p2=[cx+Math.cos(a2)*R, cy+Math.sin(a2)*R, cz];
-    tPushQuad(p0,p1,[cx,cy,cz],[cx,cy,cz], 0,0,-1, m);  // degenerate-safe tri as quad
-    tPushQuad(p1,p2,[cx,cy,cz],[cx,cy,cz], 0,0,-1, m);
-  }
-}
-const FLASH_END=trajeLocal.length;
-
+const {vertices:trajeLocal,bones:trajeBones}=buildTrajeModel();
+const liveWounds=createWounds(),corpseWounds=createWounds();
 const TRAJE_V=trajeLocal.length/7;
 const trajeArr=new Float32Array(trajeLocal.length);
 const corpseArr=new Float32Array(trajeLocal.length);
 let corpseVisible=false;   // dynamic VB mirror
-// local AABB half-extents (for building the world collider each frame). Matched to the
-// VISIBLE silhouette so hits are PRECISE: X covers the broad shoulders / coat (0.48),
-// Z is TIGHT to the figure's shallow depth (0.24) so you can't tag the air in front of
-// or behind him, and the top rides the hat crown (2.86), dropping with the crouch. This
-// is the hitbox fix — the old 0.46/0.46 box overhung the thin figure in Z (the floating
-// blood the user saw) and under-covered the new broad shoulders in X.
-const TRAJE_HALF_X=0.48, TRAJE_HALF_Z=0.24, TRAJE_TOP=2.86;
-// per-frame visual pose state (visual ONLY — never touches FSM/peek/aggro TIMING):
-//   crouch 0..1 (ducked behind cover), armT 0..1 (gun arm extended), flashT 0..1 (muzzle star)
-const trajePose={yaw:0,fall:0,crouch:0, armT:0, flashT:0,x:0,z:0,drop:0,hitDrop:0,fireKick:0};
+// Broad body collider is for movement only; bullets intersect the rendered triangles.
+const TRAJE_HALF_X=.43,TRAJE_HALF_Z=.28,TRAJE_TOP=ACTOR_TOP;
+const trajePose={yaw:0,fall:0,crouch:0,armT:0,flashT:0,x:0,z:0,drop:0,hitDrop:0,fireKick:0,walkPhase:0,gait:0};
 function trajeDrop(){return trajePose.crouch*.42+trajePose.hitDrop;}
-// bake local verts + current world offset (tx,tz) into trajeArr (no alloc). Applies
-// the visual pose: a crouch lowers the whole figure; the arm verts swing out by armT;
-// the flash-star verts collapse to a point unless flashT>0.
+const boneCos=new Float32Array(5),boneSin=new Float32Array(5);
 function writeTrajeArr(tx,tz){
-  const crouchDrop=trajeDrop();
-  trajePose.x=tx;trajePose.z=tz;trajePose.drop=crouchDrop;
+  const drop=trajeDrop();
+  trajePose.x=tx;trajePose.z=tz;trajePose.drop=drop;
   const c=Math.cos(trajePose.yaw),sn=Math.sin(trajePose.yaw);
   const cf=Math.cos(trajePose.fall),sf=Math.sin(trajePose.fall);
-  const armT=trajePose.armT, flashT=trajePose.flashT*flashScale(preferences);
+  const stride=Math.sin(trajePose.walkPhase)*trajePose.gait*.43;
+  const angles=[0,stride,-stride,-stride*.60,trajePose.armT*1.56+stride*.25+trajePose.fireKick*.16];
+  for(let j=0;j<5;j++){boneCos[j]=Math.cos(angles[j]);boneSin[j]=Math.sin(angles[j]);}
+  const yScale=1-drop/TRAJE_TOP;
   for(let i=0;i<TRAJE_V;i++){
-    const o=i*7, s=trajeLocal;
-    const vend=o;                            // this vert's float offset
-    let lx=s[o], ly=s[o+1], lz=s[o+2];
-    // ARM: tuck in toward the body (-x, +z) when not extended (armT->0 hides it inside).
-    if(vend>=ARM_START && vend<ARM_END){
-      lx = lx - (1.0-armT)*0.30;             // slides back into the torso when tucked
-      lz = lz + (1.0-armT)*0.22+trajePose.fireKick*.12;
-      ly += trajePose.fireKick*.06-(1-armT)*.10;
-    }
-    // FLASH star: collapse toward its center (invisible) unless firing this frame.
-    if(vend>=FLASH_START && vend<FLASH_END){
-      const cx=FIG_MUZZLE[0], cy=FIG_MUZZLE[1], cz=FIG_MUZZLE[2]-0.04;
-      lx = cx + (lx-cx)*flashT;
-      ly = cy + (ly-cy)*flashT;
-      lz = cz + (lz-cz)*flashT;
-    }
-    const y=ly-crouchDrop, z=y*sf+lz*cf, nz=s[o+4]*sf+s[o+5]*cf;
-    trajeArr[o]  =lx*c+z*sn+tx;
-    trajeArr[o+1]=y*cf-lz*sf+.34*sf;
+    const o=i*7,b=trajeBones[i],p=PIVOTS[b],bc=boneCos[b],bs=boneSin[b];
+    const lx=trajeLocal[o],ly=trajeLocal[o+1]-p[1],lz=trajeLocal[o+2]-p[2];
+    const y=(p[1]+ly*bc-lz*bs)*yScale,z0=p[2]+ly*bs+lz*bc;
+    const z=y*sf+z0*cf,ny0=(trajeLocal[o+4]*bc-trajeLocal[o+5]*bs)/yScale;
+    const nz0=trajeLocal[o+4]*bs+trajeLocal[o+5]*bc,nz=ny0*sf+nz0*cf,nx=trajeLocal[o+3];
+    trajeArr[o]=lx*c+z*sn+tx;
+    trajeArr[o+1]=y*cf-z0*sf+.31*sf;
     trajeArr[o+2]=-lx*sn+z*c+tz;
-    trajeArr[o+3]=s[o+3]*c+nz*sn;trajeArr[o+4]=s[o+4]*cf-s[o+5]*sf;trajeArr[o+5]=-s[o+3]*sn+nz*c;trajeArr[o+6]=s[o+6];
+    trajeArr[o+3]=nx*c+nz*sn;trajeArr[o+4]=ny0*cf-nz0*sf;trajeArr[o+5]=-nx*sn+nz*c;
+    trajeArr[o+6]=trajeLocal[o+6];
   }
 }
-void FIG_END; void tQuadN;
-
 // El Traje runtime state + its hit collider (reused every frame; registered in
 // `colliders` so the existing hitscan/rayBox logic sees it like any other box).
 const traje={
@@ -541,13 +440,13 @@ const trajeCol={min:[0,0,0],max:[0,0,0],mat:4,blood:true,isTraje:true};
 colliders.push(trajeCol);
 // cover anchor points El Traje uses (taken from the alley cover geometry). It
 // hides just behind each and leans out to one side. Precomputed once.
-const trajeCover=COVER_SPOTS.map(([x,z])=>({x,z}));
+let trajeCover=activeLevel.cover.map(([x,z])=>({x,z}));
 
 const navBounds={minX:-AW+.4,maxX:AW-.4,minZ:-3.5,maxZ:AL-.4};
 function enemyWalkable(x,z){
   if(x<navBounds.minX||x>navBounds.maxX||z<navBounds.minZ||z>navBounds.maxZ)return false;
   const r=T.AI_BODY_RADIUS;
-  return !colliders.some(c=>c!==trajeCol&&c.mat!==0&&c.min[1]<2.4&&c.max[1]>.05&&
+  return !colliders.some(c=>c!==trajeCol&&!c.impactOnly&&c.mat!==0&&c.min[1]<2.4&&c.max[1]>.05&&
     x+r>c.min[0]&&x-r<c.max[0]&&z+r>c.min[2]&&z-r<c.max[2]);
 }
 function trajeLeanOffset(){
@@ -568,7 +467,7 @@ function litLevel(wx,wy,wz,ignoreActor=false,out=null){
     actorShadowBox[3]=.34;actorShadowBox[4]=h;actorShadowBox[5]=.34;
     actor=actorShadowBox;
   }
-  return sampleLight(wx,wy,wz,actor,out,activeLights);
+  return sampleLight(wx,wy,wz,actor,out,activeLights,activeLevel.shadows);
 }
 // expose for the stealth follow-up pass + console probing / tests.
 if(typeof window!=="undefined"){ window.litLevel=litLevel; }
@@ -587,7 +486,7 @@ function exposureAt(wx,wy,wz,ignoreActor=false,out=null){
 // LOS uses the same colliders as hitscan. Planning rays target remembered
 // positions only; actual player coordinates are reserved for sensory queries.
 const _tLOSo=V3(), _tLOSd=V3();
-const TRAJE_EYE_Y=1.55;
+const TRAJE_EYE_Y=1.86;
 function trajeHasLOSAt(tx,ty,tz,leanOffX,eyeY,offsetZ=0){
   const ex=traje.x+leanOffX, ez=traje.z+offsetZ;
   const dx=tx-ex, dy=ty-eyeY, dz=tz-ez;
@@ -596,7 +495,7 @@ function trajeHasLOSAt(tx,ty,tz,leanOffX,eyeY,offsetZ=0){
   _tLOSo[0]=ex;_tLOSo[1]=eyeY;_tLOSo[2]=ez;
   _tLOSd[0]=dx/dist;_tLOSd[1]=dy/dist;_tLOSd[2]=dz/dist;
   for(const c of colliders){
-    if(c===trajeCol||c.mat===0)continue;
+    if(c===trajeCol||c.impactOnly||c.mat===0)continue;
     const r=rayBox(_tLOSo,_tLOSd,c.min,c.max);
     if(r.hit&&r.t>.05&&r.t<dist-.15)return false;
   }
@@ -648,12 +547,8 @@ function planHunt(){
   }
   return false;
 }
-const PATROLS={
-  el_traje:[[1.8,29],[-2.1,18],[1.8,9],[-1.9,16],[2.7,29]],
-  hunter:[[3.4,51.6],[3.4,48.7],[-2.5,45.5],[2.0,34],[-2.0,27],[-3.4,51.6],[-3.6,56]],
-};
 function planPatrol(){
-  const points=PATROLS[traje.id];
+  const points=activeLevel.patrols[traje.id];
   for(let i=0;i<points.length;i++){
     const point=points[traje.patrolIndex++%points.length];
     if(Math.hypot(point[0]-traje.x,point[1]-traje.z)>.8&&setEnemyRoute(...point,"patrol"))return;
@@ -738,13 +633,16 @@ function enemyMissImpact(mx,my,mz){
   const side=(Math.random()<.5?-1:1)*(.7+Math.random()*.45);
   const dx=ox+oz/len*side,dz=oz-ox/len*side,dy=player.pos[1]-my-.18;
   const n=Math.hypot(dx,dy,dz)||1,o=[mx,my,mz],d=[dx/n,dy/n,dz/n];
-  let nearest=null,mat=1;
+  let nearest=null,impactCollider=null;
   for(const c of colliders){
     if(c.isTraje)continue;
     const r=rayBox(o,d,c.min,c.max);
-    if(r.hit&&r.t>.05&&(!nearest||r.t<nearest.t)){nearest=r;mat=c.mat;}
+    if(r.hit&&r.t>.05&&(!nearest||r.t<nearest.t)){nearest={...r};impactCollider=c;}
   }
-  if(nearest)spawnEnvImpact(nearest.px,nearest.py,nearest.pz,nearest.nx,nearest.ny,nearest.nz,mat);
+  if(nearest){
+    spawnEnvImpact(nearest.px,nearest.py,nearest.pz,nearest.nx,nearest.ny,nearest.nz,impactCollider.mat);
+    if(impactCollider.lampIndex!==undefined)breakLamp(impactCollider.lampIndex);
+  }
 }
 // FSM + motion. dt-driven. Called from the main loop while the match is live.
 function updateTraje(dt){
@@ -757,7 +655,7 @@ function updateTraje(dt){
     trajePose.armT=Math.max(0,trajePose.armT-dt*4);
     trajePose.crouch=Math.min(1,trajePose.crouch+dt*3);   // crumples in place
     trajePose.hitDrop=Math.max(0,trajePose.hitDrop-dt*.4);
-    trajePose.fireKick=0;
+    trajePose.fireKick=0;trajePose.gait=Math.max(0,trajePose.gait-dt*4);
     trajePose.fall=Math.min(Math.PI/2,traje.deathT*3.8);
     writeTrajeArr(trajePose.x,trajePose.z);
     return;
@@ -809,6 +707,9 @@ function updateTrajePose(dt){
   // flinching enemy's blood and collider remained in his unleaned position.
   const pose=reactionPose(trajeLeanOffset());
   trajePose.hitDrop=pose.drop-trajePose.crouch*.42;
+  const dist=Math.hypot(pose.x-trajePose.x,pose.z-trajePose.z);
+  trajePose.walkPhase+=dist*5.8;
+  trajePose.gait+=(Math.min(1,dist/Math.max(.001,dt)/2)-trajePose.gait)*Math.min(1,dt*9);
   writeTrajeArr(pose.x,pose.z);
   updateTrajeCollider();
 }
@@ -900,7 +801,7 @@ function updateTrajeCollider(){
 function resetTraje(id="el_traje"){
   traje.id=id;traje.patrolIndex=0;traje.replan=0;traje.burst=0;traje.shots=0;
   traje.hp=T.TRAJE_HP; traje.alive=true;
-  traje.x=id==="hunter"?3.4:0; traje.z=id==="hunter"?54.3:T.TRAJE_START_Z;
+  traje.x=id==="hunter"?3.4:activeLevel.spawn[0]; traje.z=id==="hunter"?54.3:activeLevel.spawn[1];
   traje.leanDir=0; traje.lean=0;
   traje.fireTimer=0; traje.canSee=false; traje.aggressive=false;
   traje.peekTimer=0; traje.cooldown=PRESSURE.recovery; traje.deathT=0;
@@ -912,6 +813,7 @@ function resetTraje(id="el_traje"){
   planPatrol();
   traje.muzzle=0;
   trajePose.yaw=0;trajePose.fall=0;trajePose.crouch=.26; trajePose.armT=0; trajePose.flashT=0; trajePose.hitDrop=0;trajePose.fireKick=0;
+  trajePose.gait=0;trajePose.walkPhase=0;resetWounds(liveWounds);
   writeTrajeArr(traje.x, traje.z);
   updateTrajeCollider();
 }
@@ -944,16 +846,17 @@ async function boot(){
 }
 
 /* ---- shared uniform buffers (allocated once, written per-frame) ---- */
-let uboScene,uboShadow,worldVB,bloodVB,attachVB,sparkVB,gunVB,quadVB,trajeVB,corpseVB,postUBO;
+let uboScene,uboShadow,worldVB,bloodVB,sparkVB,gunVB,quadVB,trajeVB,corpseVB,postUBO;
 const postData=new Float32Array(4);   // frame, invW, invH, time
 const SCENE_FLOATS=  // viewProj(16)+lightVP(16)+lightDir(4)+camPos(4)+params(4)+traje(4)
-  16+16+4+4+4+4;
+  16+16+4+4+4+4+4;
 const sceneData=new Float32Array(SCENE_FLOATS);
 const shadowData=new Float32Array(16);
 
 /* ---------------------------------------------------------------------------
    PIPELINES
    ------------------------------------------------------------------------ */
+let actorPipe,restVB,liveWoundUBO,corpseWoundUBO,corpseBG;
 let worldPipe,shadowPipe,bloodPipe,sparkPipe,gunPipe,postPipe;
 let worldBG,shadowBG,gunBG,sampComp;
 let postBG,postBGL,sampLin;
@@ -966,18 +869,19 @@ function buildPipelines(){
   gunUBO=device.createBuffer({size:256,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   postUBO=device.createBuffer({size:4*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 
-  worldVB=device.createBuffer({size:worldVerts.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  worldVB=device.createBuffer({size:Math.max(...geometries.map(g=>g.verts.byteLength)),usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(worldVB,0,worldVerts);
   // El Traje dynamic mesh (same 7-float layout as the world) — rewritten each frame
   corpseVB=device.createBuffer({size:corpseArr.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   trajeVB=device.createBuffer({size:trajeArr.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
 
+  restVB=device.createBuffer({size:trajeLocal.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(restVB,0,trajeLocal);
+  liveWoundUBO=device.createBuffer({size:liveWounds.data.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  corpseWoundUBO=device.createBuffer({size:corpseWounds.data.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   // blood VB: BLOOD_MAX quads * 6 verts? No — we instance by drawing 6 verts per point
   // using per-instance data. Simpler: store point attribs, draw 6*count verts via instancing.
   bloodVB=device.createBuffer({size:T.BLOOD_MAX*BLOOD_STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
-  // ATTACHED blood: decals that stick to El Traje (stored figure-local, re-baked to
-  // world each frame so they MOVE WITH HIM). Shares the blood shader; own small VB.
-  attachVB=device.createBuffer({size:ATTACH_MAX*BLOOD_STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   sparkVB=device.createBuffer({size:T.SPARK_MAX*SPARK_STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   gunVB=device.createBuffer({size:GUN_MAX_FLOATS*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
 
@@ -1001,6 +905,7 @@ function buildPipelines(){
     {binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},
     {binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:"depth"}},
     {binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:"comparison"}},
+    {binding:3,visibility:GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},
   ]});
   worldPipe=device.createRenderPipeline({
     layout:device.createPipelineLayout({bindGroupLayouts:[worldBGL]}),
@@ -1011,6 +916,16 @@ function buildPipelines(){
     ]}]},
     fragment:{module:worldMod,entryPoint:"fs",targets:[{format:SCENE_FMT}]},
     primitive:{topology:"triangle-list",cullMode:"back"},
+    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
+  });
+
+  actorPipe=device.createRenderPipeline({
+    layout:device.createPipelineLayout({bindGroupLayouts:[worldBGL]}),
+    vertex:{module:worldMod,entryPoint:"vsActor",buffers:[
+      {arrayStride:28,attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"},{shaderLocation:2,offset:24,format:"float32"}]},
+      {arrayStride:28,attributes:[{shaderLocation:3,offset:0,format:"float32x3"},{shaderLocation:4,offset:12,format:"float32x3"}]}]},
+    fragment:{module:worldMod,entryPoint:"fs",targets:[{format:SCENE_FMT}]},
+    primitive:{topology:"triangle-list",cullMode:"none"},
     depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},
   });
 
@@ -1027,8 +942,7 @@ function buildPipelines(){
 
   const blend={color:{srcFactor:"src-alpha",dstFactor:"one-minus-src-alpha",operation:"add"},
                alpha:{srcFactor:"one",dstFactor:"one-minus-src-alpha",operation:"add"}};
-  const addBlend={color:{srcFactor:"src-alpha",dstFactor:"one",operation:"add"},
-                  alpha:{srcFactor:"one",dstFactor:"one",operation:"add"}};
+
 
   // ---- blood pipeline (instanced quads, 6 verts) ----
   bloodPipe=device.createRenderPipeline({
@@ -1053,7 +967,7 @@ function buildPipelines(){
       {shaderLocation:2,offset:16,format:"float32"},   // life
       {shaderLocation:3,offset:20,format:"float32"},   // particle material kind
     ]}]},
-    fragment:{module:sparkMod,entryPoint:"fs",targets:[{format:SCENE_FMT,blend:addBlend}]},
+    fragment:{module:sparkMod,entryPoint:"fs",targets:[{format:SCENE_FMT,blend}]},
     primitive:{topology:"triangle-list",cullMode:"none"},
     depthStencil:{format:"depth24plus",depthWriteEnabled:false,depthCompare:"less-equal"},
   });
@@ -1094,11 +1008,11 @@ function buildPipelines(){
   rebuildWorldBG();
 }
 function rebuildWorldBG(){
-  worldBG=device.createBindGroup({layout:worldPipe.getBindGroupLayout(0),entries:[
-    {binding:0,resource:{buffer:uboScene}},
-    {binding:1,resource:shadowView},
-    {binding:2,resource:sampComp},
+  const bind=buffer=>device.createBindGroup({layout:worldPipe.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:uboScene}},{binding:1,resource:shadowView},
+    {binding:2,resource:sampComp},{binding:3,resource:{buffer}},
   ]});
+  worldBG=bind(liveWoundUBO);corpseBG=bind(corpseWoundUBO);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1119,53 +1033,6 @@ function addBlood(x,y,z,nx,ny,nz,size,seed){
   bloodDirty=true;
 }
 
-/* --- BLOOD THAT STICKS TO EL TRAJE -----------------------------------------
-   A ring of decals stored in FIGURE-LOCAL space (relative to his feet x/z origin).
-   Every frame while he's alive they are re-baked to world coords at his CURRENT
-   leaned/crouched position (bakeAttachedBlood) and drawn with the blood shader, so
-   a splatter that lands on him MOVES WITH HIM instead of floating where he was.
-   After death they follow the crumpling corpse; floor pool is separate.
-   Zero per-frame allocation (preallocated typed arrays). */
-const ATTACH_MAX=72;
-const attachLocal=new Float32Array(ATTACH_MAX*BLOOD_STRIDE); // lx,ly,lz,size,seed,lnx,lny,lnz
-const attachArr=new Float32Array(ATTACH_MAX*BLOOD_STRIDE);   // world-baked mirror (drawn)
-let attachCount=0, attachHead=0;
-// add a decal attached to the figure, given a WORLD hit point + normal. Stored as
-// local by subtracting his current (un-crouched) world x/z so re-baking is exact.
-function addAttachedBlood(wx,wy,wz,nx,ny,nz,size,seed){
-  const i=attachHead*BLOOD_STRIDE;
-  const c=Math.cos(trajePose.yaw),sn=Math.sin(trajePose.yaw),dx=wx-trajePose.x,dz=wz-trajePose.z;
-  attachLocal[i]  =dx*c-dz*sn;           // local x (feet origin)
-  attachLocal[i+1]=wy + trajePose.drop;  // undo the crouch drop so it re-applies on bake
-  attachLocal[i+2]=dx*sn+dz*c;           // local z
-  attachLocal[i+3]=size;attachLocal[i+4]=seed;
-  attachLocal[i+5]=nx*c-nz*sn;attachLocal[i+6]=ny;attachLocal[i+7]=nx*sn+nz*c;
-  attachHead=(attachHead+1)%ATTACH_MAX;
-  if(attachCount<ATTACH_MAX)attachCount++;
-}
-// re-bake all attached decals to world at the figure's CURRENT pose. Called each
-// frame before the draw. No allocation.
-function bakeAttachedBlood(){
-  const crouchDrop=trajePose.drop,c=Math.cos(trajePose.yaw),sn=Math.sin(trajePose.yaw);
-  const cf=Math.cos(trajePose.fall),sf=Math.sin(trajePose.fall);
-  for(let k=0;k<attachCount;k++){
-    const i=k*BLOOD_STRIDE;
-    const y=attachLocal[i+1]-crouchDrop,z=y*sf+attachLocal[i+2]*cf;
-    const nz=attachLocal[i+6]*sf+attachLocal[i+7]*cf;
-    attachArr[i]  =attachLocal[i]*c+z*sn+trajePose.x;
-    attachArr[i+1]=y*cf-attachLocal[i+2]*sf+.34*sf;
-    attachArr[i+2]=-attachLocal[i]*sn+z*c+trajePose.z;
-    attachArr[i+3]=attachLocal[i+3];attachArr[i+4]=attachLocal[i+4];
-    attachArr[i+5]=attachLocal[i+5]*c+nz*sn;attachArr[i+6]=attachLocal[i+6]*cf-attachLocal[i+7]*sf;attachArr[i+7]=-attachLocal[i+5]*sn+nz*c;
-  }
-}
-// FLESH blood that attaches to the figure (used by the hitscan + capture hook).
-function spawnFleshBloodAttached(x,y,z,nx,ny,nz,size,seed){
-  addAttachedBlood(x,y,z,nx,ny,nz,size,seed);
-}
-// The corpse retains its attached decals until reset. Floor stains are
-// persistent world geometry, so neither the collapse nor lean produces floating blood.
-
 const SPARK_STRIDE=6;   // center(3) size(1) fade(1) kind(1)  + (velocity stored in parallel arrays)
 const sparkArr=new Float32Array(T.SPARK_MAX*SPARK_STRIDE);
 const sparkVel=new Float32Array(T.SPARK_MAX*3);
@@ -1183,6 +1050,27 @@ function addSpark(x,y,z,vx,vy,vz,life,kind=PARTICLE.spark,size=.025){
   sparkVel[k*3]=vx;sparkVel[k*3+1]=vy;sparkVel[k*3+2]=vz;
   sparkLife[k]=life;sparkDuration[k]=life;
 }
+function depositBlood(arr,i,vel,si,dt){
+  const o=[arr[i],arr[i+1],arr[i+2]],v=[vel[si],vel[si+1],vel[si+2]];
+  const speed=Math.hypot(...v);if(speed<.001)return false;
+  const d=v.map(q=>q/speed);let nearest=null;
+  for(const c of colliders){
+    if(c.isTraje||c.impactOnly)continue;
+    const h=rayBox(o,d,c.min,c.max);
+    if(h.hit&&h.t>=0&&h.t<=speed*dt&&(!nearest||h.t<nearest.t))nearest={...h};
+  }
+  if(!nearest)return false;
+  addBlood(nearest.px,nearest.py,nearest.pz,nearest.nx,nearest.ny,nearest.nz,.035+Math.random()*.085,Math.random());
+  return true;
+}
+function spawnBloodSpray(point,normal){
+  for(let i=0;i<26;i++){
+    const speed=.8+Math.random()*3.8;
+    const [x,y,z]=point,[nx,ny,nz]=normal;
+    addSpark(x+nx*.018,y+ny*.018,z+nz*.018,nx*speed+(Math.random()-.5)*3,
+      ny*speed+Math.random()*2.2-.65,nz*speed+(Math.random()-.5)*3,.8+Math.random()*.65,PARTICLE.blood,.008+Math.random()*.015);
+  }
+}
 function updateSparks(dt){
   let w=0;
   for(let k=0;k<sparkActive;k++){
@@ -1192,11 +1080,12 @@ function updateSparks(dt){
     const si=k*3;
     const i=k*SPARK_STRIDE;
     const kind=sparkArr[i+5];
-    sparkVel[si+1]-=particleGravity(kind)*dt;
+      sparkVel[si+1]-=particleGravity(kind)*dt;
+    if(kind===PARTICLE.blood&&depositBlood(sparkArr,i,sparkVel,si,dt))continue;
     sparkArr[i]+=sparkVel[si]*dt;
     sparkArr[i+1]+=sparkVel[si+1]*dt;
     sparkArr[i+2]+=sparkVel[si+2]*dt;
-    sparkArr[i+4]=particleFade(L,sparkDuration[k])*flashScale(preferences);
+    sparkArr[i+4]=particleFade(L,sparkDuration[k])*(kind===PARTICLE.blood?1:flashScale(preferences));
     if(w!==k){ // compact
       sparkArr.copyWithin(w*SPARK_STRIDE, i, i+SPARK_STRIDE);
       sparkVel.copyWithin(w*3, si, si+3);
@@ -1473,29 +1362,23 @@ function updateReloadHUD(){
    ------------------------------------------------------------------------ */
 const _ro=V3(),_rd=V3();
 function doHitscan(){
-  _ro[0]=player.pos[0];_ro[1]=player.pos[1];_ro[2]=player.pos[2];
-  // direction = camera forward (with current recoil already folded into cam.fwd)
-  _rd[0]=cam.fwd[0];_rd[1]=cam.fwd[1];_rd[2]=cam.fwd[2];
-  let bestT=T.BULLET_RANGE, hit=null, hx=0,hy=0,hz=0, hnx=0,hny=0,hnz=0;
+  _ro.set(cam.eye);
+  // Aim is the same offset shown by the moving reticle. Camera stays steady.
+  const up=[cam.right[1]*cam.fwd[2]-cam.right[2]*cam.fwd[1],
+    cam.right[2]*cam.fwd[0]-cam.right[0]*cam.fwd[2],cam.right[0]*cam.fwd[1]-cam.right[1]*cam.fwd[0]];
+  for(let j=0;j<3;j++)_rd[j]=cam.fwd[j]+cam.right[j]*Math.tan(breath.yaw)+up[j]*Math.tan(breath.pitch);
+  vnorm(_rd,_rd);
+  let bestT=T.BULLET_RANGE,hit=null;
   for(const c of colliders){
-    const r=rayBox(_ro,_rd,c.min,c.max);
-    if(r.hit && r.t<bestT && r.t>0.05){
-      bestT=r.t;hit=c;hx=r.px;hy=r.py;hz=r.pz;hnx=r.nx;hny=r.ny;hnz=r.nz;
-    }
+    if(c.isTraje)continue;
+    const ray=rayBox(_ro,_rd,c.min,c.max);
+    if(ray.hit&&ray.t<bestT&&ray.t>.05){bestT=ray.t;hit={...ray,collider:c};}
   }
-  if(!hit)return;
-  // El Traje is the one living target: its collider carries isTraje.
-  if(hit.isTraje){
-    if(!traje.alive)return;              // shots pass through the corpse
-    // FLESH HIT -> red blood only, ATTACHED to the figure so it moves with him (it
-    // no longer floats in the air where he was — the old bug that also exposed the
-    // imprecise hitbox). Heavy red burst off the silhouette + core splat, all local.
-    spawnFleshImpactAttached(hx,hy,hz,hnx,hny,hnz);
-    for(let i=0;i<T.BLOOD_PER_HIT_TRAJE;i++){
-      const a=Math.random()*Math.PI*2, r=Math.random()*0.5;
-      spawnFleshBloodAttached(hx+Math.cos(a)*r, hy+Math.sin(a)*r*0.6, hz, hnx,hny,hnz,
-               0.10+Math.random()*0.14, Math.random());
-    }
+  const flesh=traje.alive?intersectMesh(_ro,_rd,trajeArr,trajeLocal,bestT):null;
+  if(flesh){
+    const [hx,hy,hz]=flesh.point;
+    addWound(liveWounds,flesh,.19+Math.random()*.095,Math.random());
+    spawnBloodSpray(flesh.point,flesh.normal);
     // VISIBLE FEEDBACK: flinch/stagger so the player KNOWS the hit landed.
     traje.reaction=hitReaction(hy,TRAJE_TOP-trajePose.drop,_rd[0],_rd[2]);
     traje.flinch=1;
@@ -1504,10 +1387,11 @@ function doHitscan(){
     if(traje.hp<=0)trajeDeath(hx,hy,hz);
     return;
   }
-  // ENVIRONMENT HIT (walls / cover / floor) -> MONOCHROME marks only (chroma≈0).
-  // No red: the ink post-process preserves red-chroma pixels as blood, so world
-  // impacts MUST be grayscale or they'd wrongly read as earned color.
-  spawnEnvImpact(hx,hy,hz,hnx,hny,hnz,hit.mat);
+  if(hit){
+    const c=hit.collider;
+    spawnEnvImpact(hit.px,hit.py,hit.pz,hit.nx,hit.ny,hit.nz,c.mat);
+    if(c.lampIndex!==undefined)breakLamp(c.lampIndex);
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -1552,13 +1436,9 @@ function playerDeath(){
 function archiveCorpse(){
   trajePose.fall=Math.PI/2;trajePose.crouch=1;trajePose.hitDrop=0;trajePose.flashT=0;trajePose.armT=0;
   writeTrajeArr(trajePose.x,trajePose.z);
-  corpseArr.set(trajeArr);corpseVisible=true;
+  corpseArr.set(trajeArr);corpseVisible=true;corpseWounds.data.set(liveWounds.data);
   device.queue.writeBuffer(corpseVB,0,corpseArr);
-  bakeAttachedBlood();
-  for(let n=0;n<attachCount;n++){const i=n*BLOOD_STRIDE;
-    addBlood(attachArr[i],attachArr[i+1],attachArr[i+2],attachArr[i+5],attachArr[i+6],attachArr[i+7],attachArr[i+3],attachArr[i+4]);
-  }
-  attachCount=0;attachHead=0;
+
 }
 function trajeDeath(hx,hy,hz){
   traje.alive=false; traje.deathT=0;
@@ -1580,60 +1460,9 @@ function trajeDeath(hx,hy,hz){
   metrics.enemiesDefeated++;
 }
 
-// Scatter decals across the impact's surface plane. `red` picks the decal MATERIAL:
-//   red=true  -> FLESH: arterial-red blood (seed in [0,1), the only color).
-//   red=false -> ENVIRONMENT: monochrome ink chip (seed negated -> gray in shader).
-// Design rule: red blood is EARNED and only comes from flesh; world impacts are
-// grayscale (chroma 0) so the ink post-process never colors them.
-function spawnDecals(x,y,z,nx,ny,nz,count,spread,baseSize,sizeJit,red){
-  // tangent basis for in-plane scatter (reused math; no per-frame alloc of arrays)
-  let ux=0,uy=1,uz=0;
-  if(Math.abs(ny)>0.9){ux=1;uy=0;uz=0;}
-  let tx=uy*nz-uz*ny, ty=uz*nx-ux*nz, tz=ux*ny-uy*nx;
-  const tl=Math.hypot(tx,ty,tz)||1;tx/=tl;ty/=tl;tz/=tl;
-  let bx=ny*tz-nz*ty, by=nz*tx-nx*tz, bz=nx*ty-ny*tx;
-  for(let i=0;i<count;i++){
-    const r=Math.random()*spread;
-    const a=Math.random()*Math.PI*2;
-    const ca=Math.cos(a)*r, sa=Math.sin(a)*r;
-    const px=x+tx*ca+bx*sa, py=y+ty*ca+by*sa, pz=z+tz*ca+bz*sa;
-    const size=baseSize+Math.random()*sizeJit;
-    // seed sign is the material flag: negative => grayscale env chip in the shader.
-    const seed=red?Math.random():-(0.001+Math.random());
-    // _attachRoute: when set, flesh decals STICK to the figure (stored local) instead
-    // of being pinned to world space where he was standing.
-    if(_attachRoute) addAttachedBlood(px,py,pz,nx,ny,nz,size,seed);
-    else             addBlood(px,py,pz,nx,ny,nz,size,seed);
-  }
-}
-let _attachRoute=false;   // routes spawnDecals blood to the figure-attached ring
-// FLESH impact: red blood splatter + core splat + a debris puff of (mono) sparks.
-function spawnFleshImpact(x,y,z,nx,ny,nz){
-  spawnDecals(x,y,z,nx,ny,nz,T.BLOOD_PER_HIT_DUMMY,0.55,0.10,0.14,true);
-  addBlood(x,y,z,nx,ny,nz,0.22+Math.random()*0.08,Math.random());   // core red splat
-  for(let i=0;i<10;i++){
-    const sp=2+Math.random()*4;
-    addSpark(x,y,z, nx*sp+(Math.random()*2-1)*2, ny*sp+Math.random()*3+1, nz*sp+(Math.random()*2-1)*2, 0.18+Math.random()*0.15);
-  }
-}
-// FLESH impact that STICKS to the figure: same scatter as spawnFleshImpact but the
-// persistent decals are added to the attached ring (local to El Traje). Sparks stay
-// world-transient (they're gone in a frame). Reuses the spawnDecals tangent-scatter
-// math by temporarily routing addBlood -> addAttachedBlood via a flag.
-function spawnFleshImpactAttached(x,y,z,nx,ny,nz){
-  _attachRoute=true;
-  spawnDecals(x,y,z,nx,ny,nz,T.BLOOD_PER_HIT_DUMMY,0.55,0.10,0.14,true);
-  _attachRoute=false;
-  spawnFleshBloodAttached(x,y,z,nx,ny,nz,0.22+Math.random()*0.08,Math.random());  // core red splat (attached)
-  for(let i=0;i<10;i++){
-    const sp=2+Math.random()*4;
-    addSpark(x,y,z, nx*sp+(Math.random()*2-1)*2, ny*sp+Math.random()*3+1, nz*sp+(Math.random()*2-1)*2, 0.18+Math.random()*0.15);
-  }
-}
 // ENVIRONMENT impact: NO red. Grayscale ink chips (persistent) + a monochrome
 // dust/chip puff of sparks. Chroma==0, so the ink post-process keeps it gray.
 function spawnEnvImpact(x,y,z,nx,ny,nz,mat){
-  spawnDecals(x,y,z,nx,ny,nz,T.BLOOD_PER_HIT_WALL,0.35,0.05,0.06,false);
   addBlood(x,y,z,nx,ny,nz,0.09+Math.random()*0.06,-(0.001+Math.random()));
   for(const recipe of impactProfile(mat)){
     for(let i=0;i<recipe.count;i++){
@@ -1659,6 +1488,7 @@ startEl.querySelector(".go").addEventListener("click",async()=>{
   void sound.resume();
   const ok=await ensureBoot();
   if(!ok)return;
+  const selected=Number(missionSelect.value||0);if(selected!==levelIndex)switchMission(selected);
   try{await cvs.requestPointerLock();}catch(e){}
 });
 reloadModeEl.addEventListener("change",()=>{
@@ -1674,7 +1504,7 @@ document.addEventListener("pointerlockchange",()=>{
   clearKeys();
   startEl.style.display=pointerLocked?"none":"flex";
   reloadModeEl.disabled=!isWeaponReady(gun);
-  if(pointerLocked)dispatchStory(story,{type:"entered",target:"hotel"});
+  if(pointerLocked)dispatchStory(story,{type:"entered",target:activeLevel.id});
   sound.setAmbience(pointerLocked);
 });
 window.addEventListener("blur",clearKeys);
@@ -1699,7 +1529,7 @@ document.addEventListener("keydown",(e)=>{
     e.preventDefault();return;
   }
   if(!pointerLocked)return;
-  if(k==="Enter"){resetEncounter();return;}
+  if(k==="Enter"){if(story.completed)switchMission(nextMission(levelIndex));else resetEncounter();return;}
   if(player.dead||story.completed)return;
   if(k==="KeyR"){toggleReload();return;}
   if(!isWeaponReady(gun)){
@@ -1713,17 +1543,23 @@ document.addEventListener("keydown",(e)=>{
 document.addEventListener("keyup",(e)=>{keys[e.code]=false;});
 
 function nearbySwitch(){
-  return LIGHT_SWITCHES.find(sw=>
+  return activeLevel.switches.find(sw=>
     Math.hypot(player.pos[0]-sw.x,player.pos[1]-sw.y,player.pos[2]-sw.z)<=sw.reach);
 }
+function breakLamp(index){
+  if(brokenLights.has(index))return;
+  brokenLights.add(index);setLightEnabled(activeLights,index,false,activeLevel.lights);
+  sound.cue("index");flashMsg("LÁMPARA ROTA",.85,"#ddd");
+}
 function toggleLight(sw){
-  setLightEnabled(activeLights,sw.lightIndex,!isLightEnabled(activeLights,sw.lightIndex));
+  if(brokenLights.has(sw.lightIndex))return;
+  setLightEnabled(activeLights,sw.lightIndex,!isLightEnabled(activeLights,sw.lightIndex),activeLevel.lights);
   sound.cue("index");
   dispatchStory(story,{type:"light_changed",target:sw.id});
 }
 function nearbyStoryObject(){
-  return CHAPTER.objects.find(object=>
-    (!object.requires||story.flags[object.requires])&&
+  return activeLevel.chapter.objects.find(object=>
+    requiredFlags(object.requires,story.flags)&&
     !(object.hideIf&&story.flags[object.hideIf])&&
     Math.hypot(player.pos[0]-object.x,player.pos[1]-object.y,player.pos[2]-object.z)<=object.reach);
 }
@@ -1741,6 +1577,7 @@ function finishInteraction(object){
   if(object.id==="ammo"){
     addReserve(gun,6);flashMsg("+6 CARTUCHOS",.7,"#ddd");
   }
+  if(levelIndex===1&&!story.completed)story.objective=depotObjective(story.flags);
   if(object.id==="case"){
     archiveCorpse();resetTraje("hunter");
     hear(traje.perception,{type:"alarm",x:object.x,y:object.y,z:object.z},traje.x,traje.z,true);
@@ -1759,13 +1596,29 @@ function updateInteraction(dt){
 }
 function updateStory(dt){
   if(!story.completed){
-    for(const zone of CHAPTER.zones){
+    for(const zone of activeLevel.chapter.zones){
       if(player.pos[0]>=zone.minX&&player.pos[0]<=zone.maxX&&player.pos[2]>=zone.minZ&&player.pos[2]<=zone.maxZ){
         dispatchStory(story,{type:"zone_entered",target:zone.id});
       }
     }
   }
   tickStory(story,dt);
+}
+function switchMission(index){
+  if(!LEVELS[index])return;
+  levelIndex=index;activeLevel=LEVELS[index];missionSelect.value=String(index);
+  activeLights=createLightRig(activeLevel.lights);
+  const {halfWidth:w,length:l}=activeLevel.bounds;
+  Object.assign(navBounds,{minX:-w+.4,maxX:w-.4,maxZ:l-.4});
+  trajeCover=activeLevel.cover.map(([x,z])=>({x,z}));
+  const geometry=geometries[index];
+  colliders.length=0;colliders.push(...geometry.colliders,trajeCol);
+  worldVerts=geometry.verts;worldVertCount=worldVerts.length/7;
+  if(worldVB)device.queue.writeBuffer(worldVB,0,worldVerts);
+  Object.assign(story,createStory(activeLevel.chapter));
+  endingEl.querySelector("strong").textContent=activeLevel.chapter.title.toUpperCase();
+  endingEl.querySelector("span").textContent=index===0?"ENTER · SIGUIENTE MISIÓN":activeLevel.chapter.endLabel;
+  resetEncounter();
 }
 function resetEncounter(){
   attemptHistory.push(metricsSnapshot(metrics));
@@ -1782,9 +1635,10 @@ function resetEncounter(){
   resetGun(gun);
   resetStory(story);
   cancelInteraction(interaction);corpseVisible=false;
-  dispatchStory(story,{type:"entered",target:"hotel"});
+  dispatchStory(story,{type:"entered",target:activeLevel.id});
   lastStoryBeat=null;endingEl.hidden=true;
-  for(const sw of LIGHT_SWITCHES)setLightEnabled(activeLights,sw.lightIndex,true);
+  activeLights=createLightRig(activeLevel.lights);brokenLights.clear();resetWounds(liveWounds);resetWounds(corpseWounds);
+  breathPhase=0;breathEffort=0;breath.yaw=0;breath.pitch=0;
   player.stepDistance=0;
   clearKeys();player.onGround=true;
   player.recoilPitch=0;player.recoilYaw=0;player.weaponRise=0;
@@ -1792,8 +1646,6 @@ function resetEncounter(){
   player.bobBlend=0;player.bobPhase=0;
   lastReloadCue="";
   bloodCount=0;bloodHead=0;bloodDirty=true;sparkActive=0;
-  attachCount=0;attachHead=0;              // clear blood stuck to the (now reset) figure
-  for(const d of dummies)d.hp=240;
   resetTraje();
   rlEl.hidden=true;
   syncCylHUD();
@@ -1865,7 +1717,7 @@ function collidesAt(px,py,pz){
   const feet=py-T.EYE_HEIGHT;           // world-space foot height
   const minY=feet+0.08, maxY=py-0.02;
   for(const c of colliders){
-    if(c.isTraje&&!traje.alive)continue; // corpses do not obstruct the player
+    if(c.impactOnly||(c.isTraje&&!traje.alive))continue; // corpses do not obstruct the player
     if(c.mat===0)continue; // ground slab: vertical rest is handled by the floor height check
     if(px+PLAYER_R> c.min[0] && px-PLAYER_R< c.max[0] &&
        pz+PLAYER_R> c.min[2] && pz-PLAYER_R< c.max[2] &&
@@ -2023,23 +1875,20 @@ function render(dt){
   sceneData[44]=trajePose.x;
   sceneData[45]=trajePose.z;
   sceneData[46]=traje.alive?TRAJE_TOP-trajePose.drop:0.0;
-  sceneData[47]=traje.alive?1.0:0.0;
+  sceneData[47]=traje.alive?1.0:0.0;sceneData[48]=levelIndex;
   device.queue.writeBuffer(uboScene,0,sceneData);
   shadowData.set(lightVP,0);
   device.queue.writeBuffer(uboShadow,0,shadowData);
 
   // ---- upload El Traje dynamic mesh (baked at its current leaned world pos) ----
   device.queue.writeBuffer(trajeVB,0,trajeArr);
+  device.queue.writeBuffer(liveWoundUBO,0,liveWounds.data);
+  device.queue.writeBuffer(corpseWoundUBO,0,corpseWounds.data);
 
   // ---- upload dynamic buffers ----
   if(bloodDirty){
     device.queue.writeBuffer(bloodVB,0,bloodArr,0,bloodCount*BLOOD_STRIDE);
     bloodDirty=false;
-  }
-  // re-bake + upload the blood STUCK TO EL TRAJE at his current pose (moves with him)
-  if(attachCount>0){
-    bakeAttachedBlood();
-    device.queue.writeBuffer(attachVB,0,attachArr,0,attachCount*BLOOD_STRIDE);
   }
   if(sparkActive>0)
     device.queue.writeBuffer(sparkVB,0,sparkArr,0,sparkActive*SPARK_STRIDE);
@@ -2088,23 +1937,17 @@ function render(dt){
     // The figure is carved by the same positional illumination as the room;
     // no emissive outline revealing a hidden silhouette.
     pass.setVertexBuffer(0,trajeVB);
-    pass.setPipeline(worldPipe);
+    pass.setVertexBuffer(1,restVB);
+    pass.setPipeline(actorPipe);
     pass.setBindGroup(0,worldBG);
     pass.draw(TRAJE_V); dbg.drawCalls++;
-    if(corpseVisible){pass.setVertexBuffer(0,corpseVB);pass.draw(TRAJE_V);dbg.drawCalls++;}
+    if(corpseVisible){pass.setBindGroup(0,corpseBG);pass.setVertexBuffer(0,corpseVB);pass.draw(TRAJE_V);dbg.drawCalls++;}
     // blood decals (the only color)
     if(bloodCount>0){
       pass.setPipeline(bloodPipe);
       pass.setBindGroup(0,worldBG);
       pass.setVertexBuffer(0,bloodVB);
       pass.draw(6,bloodCount); dbg.drawCalls++;
-    }
-    // blood STUCK TO EL TRAJE (re-baked to his current pose each frame — moves with him)
-    if(attachCount>0){
-      pass.setPipeline(bloodPipe);
-      pass.setBindGroup(0,worldBG);
-      pass.setVertexBuffer(0,attachVB);
-      pass.draw(6,attachCount); dbg.drawCalls++;
     }
     // sparks
     if(sparkActive>0){
@@ -2220,15 +2063,15 @@ function updateGun(){
   // py raised so the fat cylinder/drum (the hero detail) clears the bottom of frame.
   const kick=weaponImpulse(player.shotAge)*motionScale(preferences);
   const run=player.runBlend;
-  const px= 0.18-open*.08+run*.035 + player.weaponSwayX*0.5*motionScale(preferences);
-  const py= -0.16+open*.10-run*.07 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
+  const px=breath.yaw*.42*motionScale(preferences)+ 0.18-open*.08+run*.035 + player.weaponSwayX*0.5*motionScale(preferences);
+  const py=breath.pitch*.42*motionScale(preferences)-0.16+open*.10-run*.07 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
             - player.weaponSwayY*0.4*motionScale(preferences);
   const pz= -0.49-open*.14 + player.weaponRise*0.3+kick*.055;
   // apply a little pitch from recoil to tilt the muzzle up
-  const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3*motionScale(preferences)-open*.24+kick*.08+run*.10;
+  const tilt=breath.pitch*motionScale(preferences)+player.recoilPitch*1.4 + player.weaponSwayY*0.3*motionScale(preferences)-open*.24+kick*.08+run*.10;
   const ct=Math.cos(-tilt),st=Math.sin(-tilt);
   // base yaw cant (barrel angled slightly left-across-frame) + reload swing-out.
-  const openYaw=open*0.68 + 0.12+run*.15;        // 0.12 = canted ready pose
+  const openYaw=-breath.yaw*motionScale(preferences)+open*0.68 + 0.12+run*.15;        // 0.12 = canted ready pose
   const cy=Math.cos(openYaw), sy=Math.sin(openYaw);
   // compose scale * yaw(Y) * pitch(X) by hand into the 3x3 (column-major), no alloc.
   // pitch rows: Ry(tilt) about X. Then yaw about Y. Fold GS onto every axis.
@@ -2292,7 +2135,7 @@ function updateContextHUD(){
   let label="";
   if(ready){
     const sw=nearbySwitch();
-    if(sw)label=isLightEnabled(activeLights,sw.lightIndex)?"APAGAR LÁMPARA":"ENCENDER LÁMPARA";
+    if(sw&&!brokenLights.has(sw.lightIndex))label=isLightEnabled(activeLights,sw.lightIndex)?"APAGAR LÁMPARA":"ENCENDER LÁMPARA";
     else {
       const object=nearbyStoryObject();
       if(object){label=object.hold?"MANTÉN E · "+object.label:object.label;
@@ -2315,7 +2158,7 @@ function updateStoryHUD(){
     lastStoryBeat=story.beat;
   }
   endingEl.hidden=!visible||!story.completed||!!story.beat||story.queue.length>0;
-  if(!endingEl.hidden)missionResultEl.textContent=(traje.alive?"ESCAPASTE CON EL EXPEDIENTE":"EXPEDIENTE RECUPERADO · ZONA LIBRE")+" · "+(T.PLAYER_HP-player.hp)+" HERIDAS · "+metrics.shots+" DISPAROS";
+  if(!endingEl.hidden)missionResultEl.textContent=(traje.alive?"OBJETIVO CUMPLIDO · ESCAPASTE":"OBJETIVO CUMPLIDO · ZONA LIBRE")+" · "+(T.PLAYER_HP-player.hp)+" HERIDAS · "+metrics.shots+" DISPAROS";
 }
 /* ---------------------------------------------------------------------------
    SHADOW = STEALTH — the player's OWN exposure feedback (the user's complaint
@@ -2364,6 +2207,10 @@ function frame(now){
 function simulateFrame(dt,rawDt=dt){
   if(pointerLocked && !player.dead && !story.completed){
     updateMovement(dt);
+    const effort=Math.min(1,Math.hypot(player.vel[0],player.vel[2])/T.SPRINT_MAX);
+    breathEffort+=(effort-breathEffort)*Math.min(1,dt*.85);
+    breathPhase+=dt*(1.45+breathEffort*1.4);
+    Object.assign(breath,breathingSway(breathPhase,breathEffort,1-player.hp/T.PLAYER_HP));
     updateReload(dt);
     updateTraje(dt);
     recordFrameMetric(metrics,dt,rawDt,{exposure:player.exposure,reloading:gun.reloading,
@@ -2378,6 +2225,8 @@ function simulateFrame(dt,rawDt=dt){
     updateTraje(dt);     // keeps the Traje mesh baked (idle) — cheap, no fire while player.dead
   }
   updateCamera(dt);
+  const focal=cvs.clientHeight/(2*Math.tan(1.15/2));
+  xhEl.style.transform=`translate(${Math.tan(breath.yaw)*focal}px,${-Math.tan(breath.pitch)*focal}px)`;
   updateSparks(dt);
   updateHUD(dt);
 }
@@ -2409,7 +2258,7 @@ window.__peek = function(){
     receptionLight:isLightEnabled(activeLights,1),serviceLight:isLightEnabled(activeLights,2),
     lightMask:enabledLightMask(activeLights),
     storyObjective:story.objective,storyBeat:story.beat?.text??null,storyCompleted:story.completed,
-    storyFlags:{...story.flags},
+    storyFlags:{...story.flags},mission:activeLevel.id,wounds:liveWounds.count,corpseWounds:corpseWounds.data[0],bloodCount,brokenLights:[...brokenLights],breath:{...breath},
   };
 };
 window.__noir_dbg = {
@@ -2418,17 +2267,17 @@ window.__noir_dbg = {
   // pose the camera a few units in front at eye level — a portrait pose to judge
   // the hatted silhouette + white rim. (Verification only; no FSM/gameplay change.)
   poseOnTraje(dist=2.6){
-    const tx=-2.0, tz=8.0;              // near the LIT (+x-facing) wall so the dark
-    attachCount=0; attachHead=0;        // clear any staged attached blood for a clean read
+    const tx=levelIndex===1?4.0:-2.0, tz=8.0;              // near the LIT (+x-facing) wall so the dark
+    trajePose.gait=0;
     trajePose.yaw=0;trajePose.fall=0;traje.x=tx; traje.z=tz; traje.lean=0; traje.flinch=0; traje.state="idle"; traje.stateT=0;
     trajePose.crouch=0; trajePose.armT=0; trajePose.flashT=0; traje.muzzle=0;trajePose.hitDrop=0;
     writeTrajeArr(tx, tz);              // re-bake the mesh at the clean pose
     updateTrajeCollider();
     // stand in FRONT of him (-z) slightly to his +x key side and look at his FACE so
     // the front-face marks (under-brim line, eye glints, lapel) read; close framing.
-    player.pos[0]=tx+0.55; player.pos[1]=1.45; player.pos[2]=tz-dist;
-    player.yaw=Math.PI-0.12;            // face toward the figure, slight angle
-    player.pitch=0.12;
+    player.pos[0]=tx; player.pos[1]=1.42; player.pos[2]=tz-dist;
+    player.yaw=Math.PI;            // face toward the figure, slight angle
+    player.pitch=0;breathPhase=0;breath.yaw=0;breath.pitch=0;
     player.recoilPitch=0; player.recoilYaw=0;
     updateCamera(0.016);
   },
@@ -2443,11 +2292,10 @@ window.__noir_dbg = {
   // splatter red flesh blood across El Traje's chest/coat facing the camera (-z).
   // Routes through the hitscan flesh path so the blood ATTACHES to the figure.
   bloodOnTraje(){
-    const cx=traje.x, cz=traje.z;
-    for(let i=0;i<12;i++){
-      const a=i*0.618;
-      const ox=Math.cos(a*6.28)*0.30, oy=1.05+Math.sin(a*6.28)*0.60;
-      spawnFleshBloodAttached(cx+ox, oy, cz-0.48, 0,0,-1, 0.26+((i*7)%5)*0.03, 0.12+i*0.07);
+    const cx=trajePose.x,cz=trajePose.z;
+    for(const [x,y] of [[0,1.35],[-.18,1.08],[.18,.85]]){
+      const hit=intersectMesh([cx+x,y,cz-2],[0,0,1],trajeArr,trajeLocal,3);
+      if(hit)addWound(liveWounds,hit,.25,Math.random());
     }
   },
   // VISUAL-POSE probe: freeze El Traje mid-peek with the gun arm raised and the
@@ -2482,22 +2330,16 @@ window.__noir_dbg = {
   },
 };
 
-// VERIFICATION-ONLY: proves attached blood MOVES WITH the figure. Adds a decal on
-// him, bakes its world x, shifts El Traje, re-bakes, and returns both world-x values
-// so a test can assert the blood tracked (delta ≈ the figure's shift).
-window.__bloodtest = function(){
-  attachCount=0; attachHead=0;
-  trajePose.yaw=0;trajePose.fall=0;traje.x=0; traje.z=10; traje.alive=true; trajePose.crouch=0;trajePose.hitDrop=0;
-  writeTrajeArr(0,10);updateTrajeCollider();
-  addAttachedBlood(0.2, 1.3, 9.6, 0,0,-1, 0.2, 0.3);   // decal on his chest
-  bakeAttachedBlood();
-  const x0=attachArr[0];                 // baked world x at pos 0
-  traje.x=5.0;                           // move him +5 in x
-  writeTrajeArr(5,10);updateTrajeCollider();
-  bakeAttachedBlood();
-  const x1=attachArr[0];                 // baked world x after the move
-  attachCount=0; attachHead=0;
-  return { x0:+x0.toFixed(3), x1:+x1.toFixed(3), delta:+(x1-x0).toFixed(3) };
+// Verification hook: the same triangle's barycentric position must move with
+// the posed figure while its stain stays at the same rest-space coordinate.
+window.__bloodtest=function(){
+  trajePose.yaw=0;trajePose.fall=0;trajePose.crouch=0;trajePose.hitDrop=0;trajePose.gait=0;
+  writeTrajeArr(0,10);
+  const hit=intersectMesh([.05,1.35,8],[0,0,1],trajeArr,trajeLocal);
+  if(!hit)return null;
+  const x0=hit.point[0];writeTrajeArr(5,10);
+  const moved=intersectMesh([5.05,1.35,8],[0,0,1],trajeArr,trajeLocal);
+  return {x0,x1:moved.point[0],delta:moved.point[0]-x0,rest:hit.rest,restAfter:moved.rest};
 };
 
 // VERIFICATION-ONLY: hitbox precision. Poses El Traje, aims a ray from the player at
@@ -2505,7 +2347,7 @@ window.__bloodtest = function(){
 // whether each ray registers an isTraje hit — so a test can assert the collider
 // matches the visible silhouette (hits land, near-misses don't).
 window.__hitboxtest = function(){
-  attachCount=0; attachHead=0;
+  resetWounds(liveWounds);
   trajePose.yaw=0;trajePose.fall=0;traje.x=0; traje.z=10; traje.alive=true; trajePose.crouch=0;trajePose.hitDrop=0; traje.lean=0; traje.leanDir=0;
   writeTrajeArr(0,10); updateTrajeCollider();
   const px=0, py=1.4, pz=2;               // player eye in front of him
@@ -2513,17 +2355,18 @@ window.__hitboxtest = function(){
     const o=[px,py,pz];
     let dx=tx-px,dy=ty-py,dz=tz-pz; const L=Math.hypot(dx,dy,dz); dx/=L;dy/=L;dz/=L;
     const d=[dx,dy,dz];
-    let best=1e9, hitTraje=false;
+    let best=1e9;
     for(const c of colliders){
+      if(c.isTraje)continue;
       const r=rayBox(o,d,c.min,c.max);
-      if(r.hit && r.t<best && r.t>0.05){ best=r.t; hitTraje=!!c.isTraje; }
+      if(r.hit&&r.t<best&&r.t>.05)best=r.t;
     }
-    return hitTraje;
+    return !!intersectMesh(o,d,trajeArr,trajeLocal,best);
   }
   return {
     chest: rayHitsTraje(0, 1.5, 10),      // dead-center chest -> MUST hit
-    hat:   rayHitsTraje(0, 2.6, 10),      // the fedora crown -> MUST hit
-    shoulder: rayHitsTraje(0.40, 2.0,10), // broad shoulder edge -> should hit
+    hat:   rayHitsTraje(0, 2.10, 10),      // the fedora crown -> MUST hit
+    shoulder: rayHitsTraje(0.30, 1.49,10), // broad shoulder edge -> should hit
     missSide: rayHitsTraje(1.2, 1.5, 10), // well beside him -> must MISS
     missHigh: rayHitsTraje(0, 3.4, 10),   // above the hat -> must MISS
   };

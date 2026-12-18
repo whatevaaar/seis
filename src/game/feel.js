@@ -36,3 +36,10 @@ export function actorPose(x,z,crouch,reaction,strength,walkable){
     drop:crouch*.42+reaction.drop*strength};
 }
 export const EMPTY_REACTION=Object.freeze({kind:"none",x:0,z:0,drop:0});
+
+// A slow, predictable breathing cycle with exertion-dependent amplitude.
+// Radians: the actual ray and reticle use the offset, not just the viewmodel.
+export function breathingSway(phase,exertion=0,injury=0){
+  const amplitude=1+1.5*Math.max(0,Math.min(1,exertion))+.55*Math.max(0,Math.min(1,injury));
+  return {yaw:Math.sin(phase*.5)*.0065*amplitude,pitch:Math.sin(phase)*.012*amplitude};
+}
