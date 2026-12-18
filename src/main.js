@@ -18,6 +18,8 @@ import { rayBox } from "./game/rayBox.js";
 import { sampleLight, createLightRig, isLightEnabled, setLightEnabled } from "./game/light.js";
 import { createPerception, resetPerception, observe, hear, knowsReload } from "./game/perception.js";
 import { findRoute, clearSegment } from "./game/navigation.js";
+import { createStory, dispatchStory, tickStory, resetStory, storyCheckpoint } from "./game/story.js";
+import { CHAPTER } from "./scene/chapter01.js";
 import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight, RECEPTION_SWITCH } from "./scene/hotel.js";
 import {
   createGun, resetGun, isWeaponReady, fireRound, RELOAD_STEPS, RELOAD_BINDINGS, reloadPose,
@@ -50,6 +52,15 @@ const soundEnabledEl=document.getElementById("sound-enabled");
 const sound=createSound();
 const activeLights=createLightRig();
 const interactEl=document.getElementById("interact");
+const storyEl=document.getElementById("story");
+const speakerEl=document.getElementById("speaker");
+const beatEl=document.getElementById("beat");
+const objectiveEl=document.getElementById("objective");
+const endingEl=document.getElementById("ending");
+const story=createStory(CHAPTER);
+endingEl.querySelector("strong").textContent=CHAPTER.title.toUpperCase();
+endingEl.querySelector("span").textContent=CHAPTER.endLabel;
+let lastStoryBeat=null;
 const hitEl=document.getElementById("hit");
 const dmgDirEl=document.getElementById("dmgdir");
 const msgEl=document.getElementById("msg");
@@ -223,6 +234,11 @@ const KFZ=ART.LIGHTS[ART.HERO_LIGHT_IDX][2];
 box(-2.1,.10,KFZ,2.1,3.65,KFZ+.12,6,false,false);
 box(-2.2,3.6,KFZ-.1,2.2,3.8,KFZ+.2,8,false,true);
 for(let y=.55;y<3.5;y+=.46)box(-2.1,y,KFZ-.07,2.1,y+.12,KFZ+.015,8,false,true);
+// Back exit next to the shutter, visible as an inset door rather than a waypoint.
+box(-4.43,0,AL-.13,-2.77,2.85,AL-.04,8,false,false);
+box(-4.31,.05,AL-.18,-2.89,2.72,AL-.13,1,false,false);
+box(-3.13,1.08,AL-.26,-2.99,1.14,AL-.18,9,false,false);
+box(-4.02,2.98,AL-.19,-3.18,3.09,AL-.10,6,false,false);
 for(let li=0;li<ART.LIGHTS.length;li++){
   if(li===ART.HERO_LIGHT_IDX)continue;
   const [lx,ly,lz]=ART.LIGHTS[li];
@@ -1373,7 +1389,8 @@ function trajeDeath(hx,hy,hz){
   // shrink the collider to nothing so it stops occluding / blocking shots
   trajeCol.min[0]=trajeCol.min[1]=trajeCol.min[2]=0;
   trajeCol.max[0]=trajeCol.max[1]=trajeCol.max[2]=0;
-  flashMsg("EL TRAJE CAYÓ — ENTER",1e9,"#d4111a");
+  flashMsg("EL TRAJE CAYÓ",1.2,"#ddd");
+  dispatchStory(story,{type:"actor_defeated",target:"el_traje"});
 }
 
 // Scatter decals across the impact's surface plane. `red` picks the decal MATERIAL:
@@ -1463,10 +1480,12 @@ document.addEventListener("pointerlockchange",()=>{
   clearKeys();
   startEl.style.display=pointerLocked?"none":"flex";
   reloadModeEl.disabled=!isWeaponReady(gun);
+  if(pointerLocked)dispatchStory(story,{type:"entered",target:"hotel"});
+  sound.setAmbience(pointerLocked);
 });
 window.addEventListener("blur",clearKeys);
 document.addEventListener("mousemove",(e)=>{
-  if(!pointerLocked||player.dead)return;
+  if(!pointerLocked||player.dead||story.completed)return;
   player.yaw-=e.movementX*T.MOUSE_SENS;
   player.pitch-=e.movementY*T.MOUSE_SENS;
   const lim=Math.PI/2-0.05;
@@ -1474,7 +1493,7 @@ document.addEventListener("mousemove",(e)=>{
   if(player.pitch<-lim)player.pitch=-lim;
 });
 document.addEventListener("mousedown",(e)=>{
-  if(!pointerLocked||player.dead)return;
+  if(!pointerLocked||player.dead||story.completed)return;
   if(e.button===0)tryFire();
   else if(e.button===2)cancelReload();
 });
@@ -1491,14 +1510,14 @@ document.addEventListener("keydown",(e)=>{
   }
   if(!pointerLocked)return;
   if(k==="Enter"){resetEncounter();return;}
-  if(player.dead)return;
+  if(player.dead||story.completed)return;
   if(k==="KeyR"){toggleReload();return;}
   if(!isWeaponReady(gun)){
     const direction=RELOAD_BINDINGS[reloadMode][k];
     if(direction)rlReloadInput(gun,direction,onGunEvent);
     return;
   }
-  if(k==="KeyE"){toggleReceptionLight();return;}
+  if(k==="KeyE"){interact();return;}
   if(k==="Space"&&player.onGround){player.vel[1]=T.JUMP_VEL;player.onGround=false;}
 });
 document.addEventListener("keyup",(e)=>{keys[e.code]=false;});
@@ -1510,6 +1529,33 @@ function toggleReceptionLight(){
   if(!nearSwitch())return;
   setLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX,!isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX));
   sound.cue("index");
+  dispatchStory(story,{type:"light_changed",target:"reception_lamp"});
+}
+function nearbyStoryObject(){
+  return CHAPTER.objects.find(object=>
+    (!object.requires||story.flags[object.requires])&&
+    !(object.hideIf&&story.flags[object.hideIf])&&
+    Math.hypot(player.pos[0]-object.x,player.pos[1]-object.y,player.pos[2]-object.z)<=object.reach);
+}
+function interact(){
+  if(nearSwitch()){toggleReceptionLight();return;}
+  const object=nearbyStoryObject();
+  if(!object)return;
+  if(dispatchStory(story,{type:"interacted",target:object.id}))sound.cue("index");
+  if(story.completed){
+    clearKeys();
+    try{localStorage.setItem("seis:last-completed",JSON.stringify(storyCheckpoint(story)));}catch{ /* storage is optional */ }
+  }
+}
+function updateStory(dt){
+  if(!story.completed){
+    for(const zone of CHAPTER.zones){
+      if(player.pos[0]>=zone.minX&&player.pos[0]<=zone.maxX&&player.pos[2]>=zone.minZ&&player.pos[2]<=zone.maxZ){
+        dispatchStory(story,{type:"zone_entered",target:zone.id});
+      }
+    }
+  }
+  tickStory(story,dt);
 }
 function resetEncounter(){
   player.pos[0]=0;player.pos[1]=T.EYE_HEIGHT;player.pos[2]=0;
@@ -1521,6 +1567,9 @@ function resetEncounter(){
   player.hp=T.PLAYER_HP;player.dead=false;player.hitReact=0;deathT=0;
   hitFade=0;dmgDirFade=0;hitEl.style.opacity=0;dmgDirEl.style.opacity=0;
   resetGun(gun);
+  resetStory(story);
+  dispatchStory(story,{type:"entered",target:"hotel"});
+  lastStoryBeat=null;endingEl.hidden=true;
   setLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX,true);
   player.stepDistance=0;
   clearKeys();player.onGround=true;
@@ -1534,7 +1583,7 @@ function resetEncounter(){
   resetTraje();
   rlEl.hidden=true;
   syncCylHUD();
-  flashMsg("RECARGA EL HOTEL",0.6,"#d4111a");
+  msgHold=0;msgFade=0;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2009,10 +2058,33 @@ function updateHUD(dt){
   msgEl.style.opacity=msgFade;
   updateStealthCue(dt);
   updateReloadHUD();
-  interactEl.hidden=!pointerLocked||player.dead||!isWeaponReady(gun)||!nearSwitch();
-  if(!interactEl.hidden)interactEl.textContent=isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX)?"E · APAGAR LÁMPARA":"E · ENCENDER LÁMPARA";
+  updateContextHUD();
+  updateStoryHUD();
 }
 
+function updateContextHUD(){
+  const ready=pointerLocked&&!player.dead&&!story.completed&&isWeaponReady(gun);
+  let label="";
+  if(ready){
+    if(nearSwitch())label=isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX)?"APAGAR LÁMPARA":"ENCENDER LÁMPARA";
+    else label=nearbyStoryObject()?.label??"";
+  }
+  interactEl.hidden=!label;
+  if(label)interactEl.textContent="E · "+label;
+}
+function updateStoryHUD(){
+  const visible=pointerLocked&&!player.dead;
+  storyEl.hidden=!visible||!story.beat;
+  objectiveEl.hidden=!visible||!story.objective;
+  if(!objectiveEl.hidden&&objectiveEl.textContent!==story.objective)objectiveEl.textContent=story.objective;
+  if(story.beat&&lastStoryBeat!==story.beat){
+    speakerEl.textContent=story.beat.speaker;
+    beatEl.textContent=story.beat.text;
+    storyEl.classList.toggle("chapter",!story.beat.speaker);
+    lastStoryBeat=story.beat;
+  }
+  endingEl.hidden=!visible||!story.completed||!!story.beat||story.queue.length>0;
+}
 /* ---------------------------------------------------------------------------
    SHADOW = STEALTH — the player's OWN exposure feedback (the user's complaint
    was "my visibility is the same in or out of shadow"). We read player.exposure
@@ -2050,10 +2122,13 @@ function frame(now){
   if(!(dt>0))dt=0.016;
   if(dt>0.05)dt=0.05;   // clamp big hitches
 
-  if(pointerLocked && !player.dead){
+  if(pointerLocked && !player.dead && !story.completed){
     updateMovement(dt);
     updateReload(dt);
     updateTraje(dt);
+    updateStory(dt);
+  } else if(pointerLocked && story.completed){
+    updateStory(dt);
   } else if(pointerLocked && player.dead){
     // frozen on death: let the corpse/blood settle visually, wait for ENTER.
     deathT+=dt;
@@ -2089,6 +2164,8 @@ window.__peek = function(){
     trajeConfidence:traje.perception.confidence,trajeAggressive:traje.aggressive,
     trajeHasLast:traje.perception.hasLast,trajeLastX:traje.perception.lastX,trajeLastZ:traje.perception.lastZ,
     receptionLight:isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX),
+    storyObjective:story.objective,storyBeat:story.beat?.text??null,storyCompleted:story.completed,
+    storyFlags:{...story.flags},
   };
 };
 window.__noir_dbg = {
