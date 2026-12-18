@@ -24,6 +24,7 @@ export const T = {
   LAND_KICK         : 0.22,   // camera dip on landing (the ONE real vertical impact)
   MOUSE_SENS        : 0.0022,
   /* --- revolver --- */
+  START_RESERVE     : 6,      // finite spare rounds; optional stash adds six
   FIRE_COOLDOWN     : 0.62,   // s between shots — slow, deliberate, un-spammable
   RECOIL_PITCH      : 0.17,   // radians the camera kicks UP per shot
   RECOIL_YAW        : 0.028,  // small random horizontal kick
@@ -55,38 +56,24 @@ export const T = {
   TRAJE_HP          : 3,      // Traje dies to this many player hits (clear 2-3 — TUNABLE)
   TRAJE_FLINCH_TIME : 0.26,   // s of visible stagger/flinch when El Traje is hit (feedback)
   TRAJE_DMG         : 1,      // damage El Traje deals per hit (in HP units)
-  // Peek / fire rhythm (ms -> stored in seconds). These own the "human reaction"
-  // feel: how long it exposes before firing, and how long between peeks.
-  AI_PEEK_TIME      : 1.20,   // s the silhouette stays leaned out & vulnerable (the TELL window)
-  AI_PEEK_LEAN      : 0.24,   // s to lean out (telegraph) before the expose window opens
-  AI_PEEK_COOLDOWN  : 1.25,    // s hidden behind cover between peeks (cautious baseline)
-  AI_WINDUP_TIME    : 0.18,   // visible weapon raise before a shot; cancelled by lost contact
-  AI_REACTION       : 0.22,   // s after exposing before it can fire (readable reaction delay)
-  AI_FIRE_COOLDOWN  : 0.55,   // s between its shots while exposed
-  AI_ACCURACY       : 0.72,   // base hit chance per shot when it has LOS (0..1)
-  // Reload-punish aggression: the heart. When player is reloading/empty these
-  // multipliers kick in to shrink cooldowns and sharpen accuracy — it GOES for you.
-  AI_AGGRO_PEEK_MULT: 0.35,   // peek cooldown multiplier when aggressive (shorter wait)
-  AI_AGGRO_REACT_MULT:0.5,    // reaction-delay multiplier when aggressive (faster trigger)
-  AI_AGGRO_ACC_BONUS: 0.18,   // added accuracy when punishing your reload
-  AI_AGGRO_PEEK_LONGER:1.5,   // peek-time multiplier when aggressive (exposes longer to press)
-  AI_MOVE_SPEED     : 3.4,    // u/s reposition move speed
-  AI_LEAN_DIST      : 1.40,   // how far it leans out of cover to expose (world units)
+  // Active pressure tuning lives in game/pressure.js; these are combat clocks.
+  AI_WINDUP_TIME    : .25,    // cancellation window before every shot
+  AI_REACTION       : .16,    // acquisition/pose reaction
+  AI_FIRE_COOLDOWN  : .66,    // recovery between shots
+  AI_LEAN_DIST      : 1.40,   // retained for verification poses
   TRAJE_START_Z     : 34.0,   // where El Traje begins the encounter (down the alley)
   BLOOD_PER_HIT_TRAJE : 16,
   AI_SIGHT_RANGE        : 39,
-  AI_SIGHT_MIN          : .42,
-  AI_SIGHT_MAX          : 2.65,
+  AI_SIGHT_MIN          : .62,
+  AI_SIGHT_MAX          : 3.2,
   AI_SIGHT_DECAY        : .62,
   AI_ACQUIRE_CONFIDENCE : .64,
   AI_MEMORY_TIME        : 10,
-  AI_RELOAD_MEMORY      : 2.1,
+  AI_RELOAD_MEMORY      : 3.5,
   AI_SOUND_OCCLUDED     : .42,
   AI_MAGAZINE           : 6,
-  AI_RELOAD_TIME        : 2.3,
-  AI_COVER_OFFSET       : 1.2,
+  AI_RELOAD_TIME        : 2.65,
   AI_BODY_RADIUS        : .34,
-  AI_STEP_DISTANCE      : 1.4,
   PLAYER_STEP_DISTANCE  : 1.75,
 
 
@@ -96,8 +83,6 @@ export const T = {
      chest, and use those exposures to modulate detection + effective accuracy.
      Shadows slow acquisition and reduce accuracy but never grant invisibility. */
   STEALTH_CHEST_Y        : 1.40,  // player chest sample height for exposure (y world units)
-  STEALTH_ACCURACY_MIN   : 0.22,  // El Traje's accuracy MULTIPLIER floor vs a fully-hidden player
-                                   // (shadow cuts his hit chance toward this, never to 0 — still a threat).
   STEALTH_EXPOSE_GAMMA   : 1.6,   // >1 => you must be WELL into the light before you're fully exposed
                                    // (a toe in the shadow already helps). Shapes the hide curve.
   // (El Traje's OWN visual stealth tells — rim/cast-shadow dimming floors — live in

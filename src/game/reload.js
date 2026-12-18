@@ -14,13 +14,16 @@ export const RELOAD_BINDINGS = Object.freeze({
 const N=6;
 export function createGun(){
   return {
-    chambers:Array(N).fill(true), loaded:N, nextIndex:0,
+    chambers:Array(N).fill(true), loaded:N, reserve:T.START_RESERVE, nextIndex:0,
     fireTimer:0, muzzle:0, reloading:false, rlPhase:"idle", rlPhaseT:0,
     rlIndex:-1, rlStep:0, rlLock:0, rlAction:"", rlActionT:0,
     closeFrom:0, cylOpen:0, cylAngle:0, cylTarget:0,
   };
 }
 export function resetGun(gun){ Object.assign(gun,createGun()); }
+export function addReserve(gun,count){
+  if(Number.isSafeInteger(count)&&count>0)gun.reserve+=count;
+}
 export function emptyChambersCount(gun){return gun.chambers.filter(c=>!c).length;}
 export function firstEmpty(gun){return gun.chambers.findIndex(c=>!c);}
 export function isWeaponReady(gun){return gun.rlPhase==="idle";}
@@ -35,7 +38,7 @@ function align(gun,index){
   gun.cylTarget+=Math.atan2(Math.sin(diff),Math.cos(diff));
 }
 export function startReload(gun,emit=noop){
-  if(!isWeaponReady(gun)||gun.loaded===N)return false;
+  if(!isWeaponReady(gun)||gun.loaded===N||gun.reserve===0)return false;
   gun.reloading=true;
   gun.rlIndex=firstEmpty(gun);
   gun.rlStep=0;gun.rlLock=0;
@@ -69,17 +72,19 @@ export function reloadInput(gun,direction,emit=noop){
   return "accepted";
 }
 function finishSeat(gun,emit){
-  if(!gun.chambers[gun.rlIndex]){
+  if(!gun.chambers[gun.rlIndex]&&gun.reserve>0){
+    gun.reserve--;
     gun.chambers[gun.rlIndex]=true;
     gun.loaded=N-emptyChambersCount(gun);
     emit("roundLoaded",gun.rlIndex);
   }
   gun.rlIndex=firstEmpty(gun);gun.rlStep=0;gun.rlLock=0;
-  if(gun.rlIndex<0){
+  if(gun.rlIndex<0||gun.reserve===0){
     // A deliberately explicit close, including after the sixth round.
     setPhase(gun,"full");
     action(gun,"full");
-    emit("full");
+    if(gun.loaded===N)emit("full");
+    else emit("reserveEmpty");
   }else{
     setPhase(gun,"operate");
   }

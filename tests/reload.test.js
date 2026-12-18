@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { T } from "../src/config/constants.js";
 import {
-  createGun, resetGun, firstEmpty, emptyChambersCount, startReload, cancelReload,
+  createGun, resetGun, addReserve, firstEmpty, emptyChambersCount, startReload, cancelReload,
   reloadInput, updateReload, fireRound, isWeaponReady, reloadPose, RELOAD_STEPS,
   RELOAD_BINDINGS,
 } from "../src/game/reload.js";
@@ -154,4 +154,15 @@ test("random interleavings of input, cancel, fire, reset and tick preserve invar
     ()=>reloadInput(g,"up"),()=>updateReload(g,.02+rng()*.45),()=>resetGun(g),
   ];
   for(let i=0;i<3000;i++){operations[Math.floor(rng()*operations.length)]();invariant(g);}
+});
+
+test("finite reserve is spent only when a round is seated; stock can be recovered",()=>{
+  const g=make(3);g.reserve=1;open(g);
+  step(g,"right");step(g,"down");assert.equal(reloadInput(g,"up"),"accepted");
+  assert.equal(g.reserve,1);close(g);assert.equal(g.reserve,1);
+  open(g);round(g);
+  assert.equal(g.reserve,0);assert.equal(g.loaded,4);assert.equal(g.rlPhase,"full");
+  close(g);assert.equal(startReload(g),false);
+  addReserve(g,6);assert.equal(g.reserve,6);open(g);round(g);assert.equal(g.reserve,5);
+  resetGun(g);assert.equal(g.reserve,T.START_RESERVE);
 });
