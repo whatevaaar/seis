@@ -71,12 +71,30 @@ mantiene una escena pequeña para calibrar antes de añadir armas.
 del modelo, efectividad de ventanas de asomo/recarga, balance de distancia y
 acústica. Un solo circuito de luz en esta fase, no un sistema eléctrico global.
 
-## Fases siguientes — pendientes
-- **4 / Light gameplay:** medir y afinar visibilidad recíproca, coste de
-  manipular el arma en la penumbra, opciones de diseño de escena.
-- **5 / Vertical slice narrativo:** extraer configuración de encuentros,
-  objetivos, disparadores, diálogo/monólogo, persistencia mínima y ritmo
-  de revelaciones. Probar una historia breve jugable antes de construir campaña.
+## Fase 4 — vertical slice y atmósfera (primera iteración)
+
+- Capítulo I: La última llamada. Entrada, monólogo breve, registro opcional
+  de recepción, duelo, consecuencia y puerta de salida desbloqueada al vencer.
+- El runtime narrativo interpreta eventos y acciones permitidas en datos de
+  escena, con triggers one-shot, requisitos por flag y cola de beats. No modifica
+  munición, posiciones ni IA. El contenido vive en `src/scene/chapter01.js`.
+- Estado y checkpoint separados de combate. Reinicio limpio en la entrada;
+  se guarda un pequeño registro de la última escena completada en localStorage
+  (sin auto-restaurar una pelea ni sincronizar fuera del navegador).
+- Lluvia ambiental procedural discreta, que entra y sale con pointer lock,
+  y se puede silenciar. Indicadores contextuales para interactuar, subtítulos
+  separados de la recarga y final explícito.
+- Test de integración con input real y posiciones preparadas con los hooks
+  de captura: entrada, salida bloqueada, registro, hitscan, resolución,
+  salida y reinicio. No sustituye un playtest de inicio a fin.
+
+## Fase 5 — pendiente de calibración y polish
+
+- Medir duración, FPS, estabilidad temporal y acústica en GPU física; afinar
+  visibilidad, movimiento, legibilidad de siluetas y ventanas de asomo.
+- Accesibilidad adicional (sensibilidad, reducción de sacudidas y destellos)
+  e instrumentación local; no crear un nuevo capítulo hasta validar el primero.
+- Documentar decisiones del pipeline, FSM, iluminación y runtime de escena.
 
 No introducir un motor nuevo sin medir primero el coste y los límites reales
 del pipeline WebGPU actual. Cada fase debe conservar los tests, regenerar

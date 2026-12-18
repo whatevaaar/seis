@@ -31,6 +31,15 @@
   #rl kbd.next{border:1px solid #fff;background:#ddd;color:#141414;text-shadow:none;}
   #rlcaption{display:block;margin-top:9px;font-size:11px;letter-spacing:.17em;}
   #interact{position:fixed;left:50%;top:56%;transform:translateX(-50%);font-size:11px;letter-spacing:.13em;color:#ddd;text-shadow:0 1px 4px #000;}
+  #objective{position:fixed;top:22px;left:24px;max-width:45vw;font-size:11px;letter-spacing:.10em;color:#e0e0e0;text-shadow:0 1px 5px #000;}
+  #story{position:fixed;left:50%;top:13%;transform:translateX(-50%);width:min(78vw,620px);text-align:center;color:#eee;text-shadow:0 2px 6px #000;line-height:1.5;}
+  #speaker{font-size:10px;letter-spacing:.24em;display:block;color:#ccc;}
+  #beat{font-size:15px;display:block;padding:6px 8px;background:rgba(0,0,0,.65);}
+  #story.chapter{top:30%;bottom:auto;letter-spacing:.23em;}
+  #story.chapter #beat{font-size:20px;background:transparent;}
+  #ending{position:fixed;inset:0;display:grid;place-content:center;gap:12px;background:rgba(0,0,0,.92);text-align:center;color:#eee;}
+  #ending strong{font-size:24px;letter-spacing:.22em;font-weight:normal;}
+  #ending span{font-size:12px;letter-spacing:.09em;color:#b6b6b6;}
   [hidden]{display:none!important;}
   #hit{position:fixed;inset:0;background:radial-gradient(ellipse at center,
     transparent 55%,rgba(170,0,0,.0) 100%);opacity:0;}
@@ -97,11 +106,14 @@
   <div id="rl" hidden><div class="sequence"><kbd>D</kbd><kbd>S</kbd><kbd>W</kbd></div><span id="rlcaption"></span></div>
   <div id="cyl"></div>
   <div id="interact" hidden></div>
+  <div id="objective" hidden></div>
+  <div id="story" hidden aria-live="polite"><span id="speaker"></span><span id="beat"></span></div>
   <div id="hit"></div>
   <div id="dmgdir"><div class="arc"></div></div>
   <div id="sten"></div>
   <div id="stlbl"></div>
   <div id="msg"></div>
+  <div id="ending" hidden><strong></strong><span></span></div>
 
 </div>
 <div id="start">
@@ -110,7 +122,7 @@
      Pesado como el demonio. La recarga es el filo del cuchillo.<br><br>
      WASD · Ratón · Clic: disparar · R: abrir/cerrar<br>
      Recarga <span class="binding">D S W</span> por bala · Clic der.: cerrar<br>
-     E: interruptor · Enter: reiniciar · Esc: pausa</p>
+     E: interactuar · Enter: reiniciar · Esc: pausa</p>
   <div class="options">
     <label>Recarga
       <select id="reload-mode" aria-label="Modo de recarga">

@@ -6,7 +6,7 @@ const IMPACTS={
   ready:[1150,.04,.09], stepRejected:[180,.08,.07], dry:[650,.045,.09],
 };
 export function createSound(){
-  let ctx=null,master=null,noise=null,enabled=true;
+  let ctx=null,master=null,noise=null,rainGain=null,enabled=true,ambience=false;
   function setEnabled(value){enabled=value;if(master)master.gain.value=enabled ? .65 : 0;}
   async function resume(){
     try{
@@ -20,10 +20,25 @@ export function createSound(){
         noise=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.65),ctx.sampleRate);
         const data=noise.getChannelData(0);
         for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+        createRain();
       }
       if(ctx.state!=="running")await ctx.resume();
       return true;
     }catch{return false;}
+  }
+  function createRain(){
+    const buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*4),ctx.sampleRate);
+    const samples=buffer.getChannelData(0);
+    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+    const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter();
+    source.buffer=buffer;source.loop=true;
+    filter.type="bandpass";filter.frequency.value=550;filter.Q.value=.5;
+    rainGain=ctx.createGain();rainGain.gain.value=ambience ? .055 : 0;
+    source.connect(filter);filter.connect(rainGain);rainGain.connect(master);source.start();
+  }
+  function setAmbience(active){
+    ambience=active;
+    if(rainGain)rainGain.gain.setTargetAtTime(active ? .055 : 0,ctx.currentTime,.25);
   }
   function channel(pan){
     const node=ctx.createStereoPanner();
@@ -71,5 +86,5 @@ export function createSound(){
     burst(out,320,.11,volume,"lowpass");
     burst(out,1400,.045,volume*.35);
   }
-  return {resume,setEnabled,cue,shot,footstep};
+  return {resume,setEnabled,setAmbience,cue,shot,footstep};
 }
