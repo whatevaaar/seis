@@ -71,3 +71,10 @@ test("a nearer box wins when scanning several (hitscan nearest-hit contract)", (
   assert.ok(tNear < tFar);   // caller picks the smaller t
   assert.equal(tNear, 6);    // 10 -> 4
 });
+
+test("parallel rays on a slab boundary have a finite entry distance",()=>{
+  const r=rayBox([1,0,5],[0,0,-1],box.min,box.max);
+  assert.equal(r.hit,true);assert.equal(r.t,4);
+  assert.equal(rayBox([1.01,0,5],[0,0,-1],box.min,box.max).hit,false);
+  assert.equal(rayBox([0,0,0],[0,0,0],box.min,box.max).hit,false);
+});

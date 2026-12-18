@@ -46,13 +46,15 @@ export function createSound(){
     gain.gain.setValueAtTime(level,now);gain.gain.exponentialRampToValueAtTime(.001,now+duration);
     osc.connect(gain);gain.connect(out);osc.start();osc.stop(now+duration);
   }
-  function cue(event,detail){
+  function cue(event,detail,pan=0,distance=0){
     if(!enabled||ctx?.state!=="running")return;
     const name=event==="stepAccepted"?detail:event;
     const spec=IMPACTS[name];if(!spec)return;
     const [freq,duration,level]=spec;
-    burst(master,freq,duration,level);
-    tone(master,freq*.58,duration,level*.35);
+    const out=distance>0?channel(pan):master;
+    const volume=level/(1+distance*.12);
+    burst(out,freq,duration,volume);
+    tone(out,freq*.58,duration,volume*.35);
   }
   function shot(pan=0,distance=0){
     if(!enabled||ctx?.state!=="running")return;

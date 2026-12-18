@@ -57,10 +57,9 @@ export const T = {
   TRAJE_DMG         : 1,      // damage El Traje deals per hit (in HP units)
   // Peek / fire rhythm (ms -> stored in seconds). These own the "human reaction"
   // feel: how long it exposes before firing, and how long between peeks.
-  AI_PEEK_TIME      : 0.34,   // s the silhouette stays leaned out & vulnerable (the TELL window) ~250-400ms
-  AI_PEEK_LEAN      : 0.14,   // s to lean out (telegraph) before the expose window opens
-  AI_PEEK_COOLDOWN  : 1.6,    // s hidden behind cover between peeks (cautious baseline)
-  AI_REPOSITION_TIME: 0.9,    // s spent moving between cover slots
+  AI_PEEK_TIME      : 1.05,   // s the silhouette stays leaned out & vulnerable (the TELL window)
+  AI_PEEK_LEAN      : 0.24,   // s to lean out (telegraph) before the expose window opens
+  AI_PEEK_COOLDOWN  : 1.25,    // s hidden behind cover between peeks (cautious baseline)
   AI_REACTION       : 0.22,   // s after exposing before it can fire (readable reaction delay)
   AI_FIRE_COOLDOWN  : 0.55,   // s between its shots while exposed
   AI_ACCURACY       : 0.72,   // base hit chance per shot when it has LOS (0..1)
@@ -71,21 +70,33 @@ export const T = {
   AI_AGGRO_ACC_BONUS: 0.18,   // added accuracy when punishing your reload
   AI_AGGRO_PEEK_LONGER:1.5,   // peek-time multiplier when aggressive (exposes longer to press)
   AI_MOVE_SPEED     : 3.4,    // u/s reposition move speed
-  AI_LEAN_DIST      : 0.65,   // how far it leans out of cover to expose (world units)
+  AI_LEAN_DIST      : 1.40,   // how far it leans out of cover to expose (world units)
   TRAJE_START_Z     : 34.0,   // where El Traje begins the encounter (down the alley)
   BLOOD_PER_HIT_TRAJE : 16,
+  AI_SIGHT_RANGE        : 39,
+  AI_SIGHT_MIN          : .42,
+  AI_SIGHT_MAX          : 2.65,
+  AI_SIGHT_DECAY        : .62,
+  AI_ACQUIRE_CONFIDENCE : .64,
+  AI_MEMORY_TIME        : 10,
+  AI_RELOAD_MEMORY      : 2.1,
+  AI_SOUND_OCCLUDED     : .42,
+  AI_MAGAZINE           : 6,
+  AI_RELOAD_TIME        : 2.3,
+  AI_COVER_OFFSET       : 1.2,
+  AI_BODY_RADIUS        : .34,
+  AI_STEP_DISTANCE      : 1.4,
+  PLAYER_STEP_DISTANCE  : 1.75,
+
 
   /* --- SHADOW = STEALTH (exposure mechanic, layered ON TOP of the base AI) ---
      Being in shadow hides you; being in light exposes you. Each frame we read
      litLevel() at the player's chest (0=hidden, 1=fully lit) and at El Traje's
      chest, and use those exposures to modulate detection + effective accuracy.
-     These are the TUNABLE knobs — they NEVER touch the base AI_* timing above
-     (AI_PEEK_TIME / AI_REACTION / AI_AGGRO_*), only scale the shadow modifier. */
+     Shadows slow acquisition and reduce accuracy but never grant invisibility. */
   STEALTH_CHEST_Y        : 1.40,  // player chest sample height for exposure (y world units)
   STEALTH_ACCURACY_MIN   : 0.22,  // El Traje's accuracy MULTIPLIER floor vs a fully-hidden player
                                    // (shadow cuts his hit chance toward this, never to 0 — still a threat).
-  STEALTH_DETECT_MIN     : 0.30,  // acquisition-chance floor vs a fully-hidden player: even hidden, he
-                                   // sometimes still acquires & fires (shadow is cover, not invisibility).
   STEALTH_EXPOSE_GAMMA   : 1.6,   // >1 => you must be WELL into the light before you're fully exposed
                                    // (a toe in the shadow already helps). Shapes the hide curve.
   // (El Traje's OWN visual stealth tells — rim/cast-shadow dimming floors — live in
@@ -119,6 +130,7 @@ export const ART = {
     [ 0.0, 2.4, 57.5, 25.0],
   ],
   HERO_LIGHT_IDX: 4,
+  SWITCH_LIGHT_IDX: 1,
   KEY_DIR_X:0.0, KEY_DIR_Y:-0.34, KEY_DIR_Z:-0.94,
   LIGHT_RANGE_SOFT:0.50,
   SHADOW_STEPS:40,
