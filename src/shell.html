@@ -16,19 +16,21 @@
     box-shadow:0 0 0 1px #000;}
   .ch.l{background:#e8e8e8;border-color:#fff;}       /* loaded  */
   .ch.e{background:transparent;border-color:#d4d4d4;}   /* empty   */
-  .ch.active{box-shadow:0 0 10px 2px #d4111a,0 0 0 1px #000;border-color:#d4111a;}
+  .ch.active{outline:1px solid #eee;outline-offset:4px;}
   /* crosshair */
   #xh{position:fixed;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;
     background:#eee;border-radius:50%;box-shadow:0 0 3px #000;}
   #xh.recoil{opacity:.35;}
-  /* reload timing bar */
-  #rl{position:fixed;left:50%;bottom:62px;transform:translateX(-50%);
-    width:260px;height:10px;display:none;}
-  #rl .track{position:absolute;inset:0;background:rgba(255,255,255,.08);
-    border:1px solid #666;}
-  #rl .sweet{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.28);}
-  #rl .mk{position:absolute;top:-3px;width:2px;height:16px;background:#d4111a;
-    box-shadow:0 0 6px #d4111a;}
+  /* contextual reload cue, no timing bar */
+  #rl{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);
+    text-align:center;color:#e8e8e8;text-shadow:0 1px 5px #000;--hint-opacity:1;}
+  #rl .sequence{display:flex;justify-content:center;gap:8px;opacity:var(--hint-opacity);}
+  #rl kbd{min-width:27px;padding:6px 3px;border:1px solid #858585;
+    font:15px "Courier New",monospace;background:rgba(10,10,10,.76);}
+  #rl kbd.done{opacity:.28;border-style:dashed;}
+  #rl kbd.next{border:1px solid #fff;background:#ddd;color:#141414;text-shadow:none;}
+  #rlcaption{display:block;margin-top:9px;font-size:11px;letter-spacing:.17em;}
+  [hidden]{display:none!important;}
   #hit{position:fixed;inset:0;background:radial-gradient(ellipse at center,
     transparent 55%,rgba(170,0,0,.0) 100%);opacity:0;}
   /* directional damage indicator: a red arc that rotates to point at the shooter.
@@ -61,7 +63,16 @@
   #start h1{font-size:64px;letter-spacing:.5em;margin:0 0 6px;color:#f0f0f0;}
   #start .r{color:#d4111a;}
   #start p{color:#9a9a9a;max-width:520px;text-align:center;line-height:1.7;font-size:14px;}
-  #start .go{margin-top:22px;border:1px solid #888;padding:12px 26px;letter-spacing:.3em;color:#eee;}
+  #start .go{margin-top:22px;border:1px solid #888;padding:12px 26px;letter-spacing:.3em;
+    color:#eee;background:#111;font:inherit;cursor:pointer;}
+  #start .go:hover,#start .go:focus-visible{background:#eee;color:#111;}
+  #start .options{max-width:480px;width:calc(100% - 48px);font-size:12px;
+    display:grid;gap:10px;color:#b4b4b4;}
+  #start .options label{display:flex;justify-content:space-between;align-items:center;gap:12px;}
+  #start select{max-width:68%;color:#ddd;background:#181818;border:1px solid #666;
+    padding:6px;font:inherit;cursor:pointer;}
+  #start input{accent-color:#aaa;cursor:pointer;}
+  #start .binding{font-weight:bold;color:#ddd;}
   #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
     background:#000;color:#d4111a;text-align:center;padding:40px;z-index:9;font-size:16px;line-height:1.6;}
   /* ---- DEBUG OVERLAY (DOM/2D so it reads even if the 3D is black). Toggle: ` ---- */
@@ -75,24 +86,33 @@
 <canvas id="c"></canvas>
 <div id="hud">
   <div id="xh"></div>
-  <div id="rl"><div class="track"></div><div class="sweet"></div><div class="mk"></div></div>
+  <div id="rl" hidden><div class="sequence"><kbd>D</kbd><kbd>S</kbd><kbd>W</kbd></div><span id="rlcaption"></span></div>
   <div id="cyl"></div>
   <div id="hit"></div>
   <div id="dmgdir"><div class="arc"></div></div>
   <div id="sten"></div>
   <div id="stlbl"></div>
   <div id="msg"></div>
-  <div id="tip">MOVER  WASD      MIRAR  RATÓN      DISPARAR  CLIC IZQ
-RECARGAR  R  luego CLIC IZQ en el ritmo (encadena 6 perfectos)
-ABORTAR  CLIC DER  cierra el tambor y tira lo cargado
-CORRER  SHIFT     SALTAR  ESPACIO     REINICIAR  ENTER</div>
+
 </div>
 <div id="start">
   <h1>SE<span class="r">I</span>S</h1>
   <p>Seis balas. La sangre es el único color — y se queda.<br>
      Pesado como el demonio. La recarga es el filo del cuchillo.<br><br>
-     WASD · Ratón · Clic: disparar · R: recargar<br>F/clic: ritmo · Clic der.: salir de recarga · Enter: reiniciar<br><br>Haz clic para fijar el ratón y entrar al hotel.</p>
-  <div class="go">ENTRAR AL HOTEL</div>
+     WASD · Ratón · Clic: disparar · R: abrir/cerrar<br>
+     Recarga <span class="binding">D S W</span> por bala · Clic der.: cerrar<br>
+     Enter: reiniciar · Esc: pausa</p>
+  <div class="options">
+    <label>Recarga
+      <select id="reload-mode" aria-label="Modo de recarga">
+        <option value="plant">WASD · quieto</option>
+        <option value="mobile">Flechas · movimiento lento</option>
+      </select>
+    </label>
+    <label>Ayuda visible en oscuridad <input type="checkbox" id="reload-help"></label>
+    <label>Sonido <input type="checkbox" id="sound-enabled" checked></label>
+  </div>
+  <button class="go" type="button">ENTRAR AL HOTEL</button>
 </div>
 <div id="err"></div>
 <pre id="dbg"></pre>
