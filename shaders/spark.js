@@ -17,8 +17,8 @@ fn vs(@builtin(vertex_index) vi:u32,
   var o:VsOut;
   let cp = S.viewProj*vec4<f32>(center,1.0);
   let aspect = S.params.y;
-  let growth=select(1.0,1.0+(1.0-life)*2.0,kind>1.5);
-  let stretch=select(vec2<f32>(.42,1.0),vec2<f32>(1.0),kind>1.5);
+  let growth=select(1.0,1.0+(1.0-life)*2.0,kind>1.5&&kind<2.5);
+  let stretch=select(vec2<f32>(.42,1.0),vec2<f32>(1.0),kind>1.5&&kind<2.5);
   o.pos = vec4<f32>(cp.x + co.x*size*growth*stretch.x*cp.w/aspect,
        cp.y + co.y*size*growth*stretch.y*cp.w, cp.z, cp.w);
   o.uv=co; o.life=life; o.kind=kind;
@@ -35,6 +35,11 @@ fn fs(i:VsOut)->@location(0) vec4<f32>{
     value=.43;alpha=i.life*.7;
   } else if(i.kind>1.5){
     value=.24;alpha=i.life*.32;
+  }
+  if(i.kind>2.5){
+    let a=(1.0-smoothstep(.35,.90,r))*i.life;
+    if(a<.02){discard;}
+    return vec4<f32>(.72,.025,.018,a);
   }
   let m=mask*alpha;
   if(m<.012){discard;}

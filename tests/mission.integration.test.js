@@ -16,6 +16,7 @@ const code=buildSync({
     device={queue:{writeBuffer(){}}};
     resetTraje();syncCylHUD();
     pointerLocked=true;dispatchStory(story,{type:"entered",target:"hotel"});
+    window.chooseMission=switchMission;
     window.sim=(frames)=>{for(let i=0;i<frames;i++)simulateFrame(1/60);};
   `),resolveDir:src,sourcefile:"main.js",loader:"js"},
   bundle:true,platform:"browser",format:"iife",write:false,
@@ -88,6 +89,7 @@ test("mission uses input, real hitscan, one-shot resources, second enemy and ext
   game.move(3.45,41.85);game.tap("KeyE");game.sim(.05);
   assert.equal(game.state().trajeId,"hunter");
   assert.equal(game.state().corpseVisible,true);
+  assert.equal(game.state().corpseWounds,3);assert.equal(game.state().wounds,0);
   assert.equal(game.state().storyFlags.evidence,true);
   assert.equal(game.state().trajeAlive,true);
   // Take the left doorway under the hero light; sprint around the other
@@ -105,7 +107,7 @@ test("mission uses input, real hitscan, one-shot resources, second enemy and ext
   game.down("KeyE");game.sim(1.4);game.up("KeyE");
   assert.equal(game.state().storyCompleted,true,JSON.stringify(game.state()));
   assert.equal(game.window.__metrics().current.escapedUnderThreat,true);
-  game.tap("Enter");assert.equal(game.state().trajeId,"el_traje");
+  game.tap("Enter");assert.equal(game.state().mission,"depot");assert.equal(game.state().trajeId,"el_traje");
   assert.equal(game.state().reserve,6);assert.equal(game.state().corpseVisible,false);
   assert.equal(Object.keys(game.state().storyFlags).length,0);
 });
@@ -135,4 +137,45 @@ test("defeating both guards is a separate successful mission path",()=>{
   assert.equal(game.state().storyCompleted,true);
   assert.equal(game.window.__metrics().current.enemiesDefeated,2);
   assert.equal(game.window.__metrics().current.escapedUnderThreat,false);
+});
+
+test("depot has a complete optional-combat objective loop and resets independently",()=>{
+  const g=runtime(773);g.window.chooseMission(1);
+  assert.equal(g.state().mission,"depot");
+  g.move(-6.1,2.85);g.tap("KeyE");assert.equal(g.state().reserve,12);
+  g.move(0,36.5);g.tap("KeyE");assert.ok(!g.state().interaction);
+  g.move(6.14,28.3);g.tap("KeyE");assert.equal(g.state().storyFlags.east,true);
+  assert.match(g.state().storyObjective,/1\/2/);
+  g.move(-6.1,7.4);g.tap("KeyE");assert.equal(g.state().storyFlags.west,true);
+  // The central stacks block the guard while the player opens the gate.
+  g.window.__probe(0,1.68,36,Math.PI,0,0,5.5);g.down("KeyE");g.sim(1.7);g.up("KeyE");
+  assert.equal(g.state().storyCompleted,true,JSON.stringify(g.state()));
+  assert.equal(g.state().trajeAlive,true);
+  g.tap("Enter");assert.equal(g.state().mission,"hotel");
+  assert.equal(g.state().reserve,6);
+});
+
+test("a real shot destroys a lamp, spawns a persistent mark and reset restores the circuit",()=>{
+  const g=runtime();
+  g.window.__probe(3.7,2.65,7.5,Math.PI,0,0,34);
+  g.click();
+  const s=g.state();
+  assert.equal(s.receptionLight,false,JSON.stringify(s));
+  assert.equal(s.brokenLights[0],1);
+  assert.ok(s.bloodCount>0);
+  g.move(4.9,10.2);g.tap("KeyE");
+  assert.equal(g.state().receptionLight,false);
+  g.tap("Enter");assert.equal(g.state().receptionLight,true);
+  assert.equal(g.state().brokenLights.length,0);
+});
+
+test("skin impact leaves a rest-space stain and blood eventually lands in the world",()=>{
+  const g=runtime();
+  g.window.__noir_dbg.poseOnTraje();g.click();
+  assert.equal(g.state().wounds,1);
+  g.sim(.9);
+  assert.ok(g.state().bloodCount>0,JSON.stringify(g.state()));
+  const probe=g.window.__bloodtest();
+  assert.ok(Math.abs(probe.delta-5)<.001);
+  for(let i=0;i<3;i++)assert.ok(Math.abs(probe.rest[i]-probe.restAfter[i])<1e-5);
 });

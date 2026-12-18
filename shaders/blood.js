@@ -45,27 +45,23 @@ fn h(p:vec2<f32>)->f32{return fract(sin(dot(p,vec2<f32>(12.9,78.2)))*43758.5);}
 
 @fragment
 fn fs(i:VsOut)->@location(0) vec4<f32>{
-  // irregular splatter mask: core blob + random satellite droplets
-  let r = length(i.uv);
-  var m = smoothstep(0.95,0.55, r);           // soft-ish core
-  // break the circle with angular noise for an organic edge
-  let sd = abs(i.seed);
-  let ang = atan2(i.uv.y,i.uv.x);
-  let wob = 0.70 + 0.30*h(vec2<f32>(floor(ang*6.0),sd*31.0));
-  m *= smoothstep(wob+0.08, wob-0.22, r);
-  // satellite dots
-  let cell = floor(i.uv*3.0);
-  let dd = h(cell+sd*7.0);
-  if(dd>0.82){ m = max(m, smoothstep(0.35,0.0, length(fract(i.uv*3.0)-0.5))*0.9); }
-  if(m<0.03){ discard; }
-  // seed SIGN is a material flag: >=0 => FLESH BLOOD (red, the only color);
-  // <0 => ENVIRONMENT impact mark (monochrome ink chip, chroma==0 so the ink
-  // post-process never mistakes it for earned blood).
-  if(i.seed < 0.0){
-    // gray bullet chip / scuff: equal RGB -> pure grayscale ink mark on the paper
-    let g = mix(0.08, 0.30, m);   // dark ink scuff, slightly darker at the rim
-    return vec4<f32>(g, g, g, m*0.9);
+  let r=length(i.uv);
+  let sd=abs(i.seed);
+  let ang=atan2(i.uv.y,i.uv.x)+sd*6.28;
+  if(i.seed<0.0){
+    let edge=.47+.09*sin(ang*7.0)+.13*cos(ang*11.0);
+    let mask=1.0-smoothstep(edge,edge+.055,r);
+    if(mask<.02){discard;}
+    let g=mix(.105,.50,smoothstep(.25,.48,r));
+    return vec4<f32>(vec3<f32>(g),mask*.9);
   }
+  let edge=.48+.19*sin(ang*7.0)+.09*cos(ang*13.0);
+  let core=1.0-smoothstep(edge-.02,edge+.025,r);
+  let streak=(1.0-smoothstep(.06,.16,abs(sin(ang*6.0))))*(1.0-smoothstep(.55,1.0,r));
+  let q=i.uv*5.;let cell=floor(q);
+  let dots=select(0.0,1.0-smoothstep(.12,.25,length(fract(q)-.5)),h(cell+sd*7.0)>.78&&r<1.1);
+  let m=max(core,max(streak,dots));
+  if(m<.02){discard;}
   // blood color — deep arterial red, slightly darker at the edges (dried)
   let dark = mix(0.55,1.0, m);
   let col = vec3<f32>(0.62*dark, 0.03, 0.02);
