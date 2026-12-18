@@ -1,153 +1,144 @@
 import { T } from "../config/constants.js";
 
-/* ---------------------------------------------------------------------------
-   REVOLVER + RELOAD STATE MACHINE  (pure core — importable & unit-tested).
-
-   The transitions live here as functions over a `gun` state object plus an
-   injected `hud` side-effect bag (DOM + message flashes). Extracting the FSM
-   this way keeps every transition byte-identical to the single-file original
-   while letting tests drive the state machine with a no-op hud and assert the
-   phase/chamber bookkeeping (open -> sweep -> seat/jam -> close -> idle).
-
-   `hud` must provide:
-     flashMsg(text, hold, color)   — HUD message flash
-     syncCylHUD()                  — mirror chambers to the 6 HUD dots
-     showReloadBar(center, halfW)  — reveal + position the timing bar
-     hideReloadBar()               — hide the timing bar
-   A no-op implementation makes the FSM headless for tests.
-   ------------------------------------------------------------------------ */
-
-// Default gun state factory (matches the single-file original exactly).
+// An abstract, fixed motor pattern: index, collect, seat. Inputs are commands,
+// not literal firearms instructions. Geometry and audio consume these events.
+export const RELOAD_STEPS = Object.freeze([
+  {id:"index", direction:"right", label:"ALINEAR"},
+  {id:"collect", direction:"down", label:"TOMAR"},
+  {id:"seat", direction:"up", label:"CARGAR"},
+]);
+export const RELOAD_BINDINGS = Object.freeze({
+  plant: Object.freeze({KeyD:"right", KeyS:"down", KeyW:"up", KeyA:"left"}),
+  mobile: Object.freeze({ArrowRight:"right", ArrowDown:"down", ArrowUp:"up", ArrowLeft:"left"}),
+});
+const N=6;
 export function createGun(){
   return {
-    chambers:[true,true,true,true,true,true],  // true=loaded round present
-    loaded:6,
-    fireTimer:0,            // cooldown countdown
-    // reload state
-    reloading:false,
-    rlPhase:"idle",         // "open" | "sweep" | "seat" | "jam" | "close" | "idle"
-    rlPhaseT:0,             // timer within current phase
-    rlIndex:0,              // which chamber we're currently loading (0..5)
-    sweepT:0,               // 0..1 progress of current chamber sweep
-    cylOpen:0,              // 0 closed .. 1 fully swung out (visual)
-    cylSpin:0,              // continuous spin of cylinder for feedback
-    lastSeatPerfect:false,
+    chambers:Array(N).fill(true), loaded:N, nextIndex:0,
+    fireTimer:0, muzzle:0, reloading:false, rlPhase:"idle", rlPhaseT:0,
+    rlIndex:-1, rlStep:0, rlLock:0, rlAction:"", rlActionT:0,
+    closeFrom:0, cylOpen:0, cylAngle:0, cylTarget:0,
   };
 }
-
-export function emptyChambersCount(gun){let n=0;for(let i=0;i<6;i++)if(!gun.chambers[i])n++;return n;}
-export function firstEmpty(gun){for(let i=0;i<6;i++)if(!gun.chambers[i])return i;return -1;}
-
-// A headless hud: all side effects become no-ops (used by tests).
-export const noopHud={
-  flashMsg(){}, syncCylHUD(){}, showReloadBar(){}, hideReloadBar(){},
-};
-
-/* ---- RELOAD control ---- */
-export function startReload(gun,hud){
-  if(gun.reloading)return;
-  if(gun.loaded>=6){ hud.flashMsg("LLENO",0.3,"#888"); return; }
+export function resetGun(gun){ Object.assign(gun,createGun()); }
+export function emptyChambersCount(gun){return gun.chambers.filter(c=>!c).length;}
+export function firstEmpty(gun){return gun.chambers.findIndex(c=>!c);}
+export function isWeaponReady(gun){return gun.rlPhase==="idle";}
+const noop=()=>{};
+function setPhase(gun,phase){gun.rlPhase=phase;gun.rlPhaseT=0;}
+function action(gun,name){gun.rlAction=name;gun.rlActionT=0;}
+// Rotate toward the target chamber over the shortest arc. The target and
+// visual angle are separate so no frame can move the ammunition bookkeeping.
+function align(gun,index){
+  const target=Math.PI/3-index*Math.PI/3;
+  const diff=target-gun.cylTarget;
+  gun.cylTarget+=Math.atan2(Math.sin(diff),Math.cos(diff));
+}
+export function startReload(gun,emit=noop){
+  if(!isWeaponReady(gun)||gun.loaded===N)return false;
   gun.reloading=true;
-  gun.rlPhase="open";
-  gun.rlPhaseT=0;
   gun.rlIndex=firstEmpty(gun);
-  gun.sweepT=0;
-  // position the sweet-spot indicator on the HUD bar once
-  hud.showReloadBar(T.RL_SWEET_CENTER, T.RL_SWEET_WIDTH);
+  gun.rlStep=0;gun.rlLock=0;
+  setPhase(gun,"open");action(gun,"open");
+  emit("started");
+  return true;
 }
-export function cancelReload(gun,hud){
+export function cancelReload(gun,emit=noop){
+  if(isWeaponReady(gun)||gun.rlPhase==="close")return false;
+  // Only fully seated rounds count. Every previously completed round survives.
   gun.reloading=false;
-  gun.rlPhase="close";
-  gun.rlPhaseT=0;
-  hud.hideReloadBar();
+  gun.closeFrom=gun.cylOpen;
+  gun.rlStep=0;gun.rlIndex=-1;gun.rlLock=0;
+  setPhase(gun,"close");action(gun,"close");
+  emit("closing");
+  return true;
 }
-// the timing input during reload (left-click OR a dedicated key both route here)
-export function reloadInput(gun,hud){
-  if(!gun.reloading)return false;
-  if(gun.rlPhase!=="sweep")return false;        // can only seat during the sweep
-  const t=gun.sweepT;
-  const d=Math.abs(t-T.RL_SWEET_CENTER);
-  if(d<=T.RL_SWEET_WIDTH){
-    // PERFECT — seat instantly, chain to next
-    seatRound(gun,true);
-    return true;
-  } else if(d<=T.RL_TOLERANCE){
-    // within tolerance — seat with delay
-    seatRound(gun,false);
-    return true;
-  } else {
-    // MISS — jam, penalty, retry this chamber
-    gun.rlPhase="jam";
-    gun.rlPhaseT=0;
-    hud.flashMsg("SE TRABÓ",0.3,"#d4111a");
-    return true;
+export function reloadInput(gun,direction,emit=noop){
+  if(gun.rlPhase!=="operate"||gun.rlLock>0)return "busy";
+  const step=RELOAD_STEPS[gun.rlStep];
+  if(direction!==step.direction){
+    gun.rlLock=T.RL_ERROR_TIME;
+    action(gun,"reject");emit("stepRejected",step.id);
+    return "rejected";
+  }
+  action(gun,step.id);emit("stepAccepted",step.id);
+  if(step.id==="index")align(gun,gun.rlIndex);
+  gun.rlStep++;
+  if(step.id==="seat")setPhase(gun,"seat");
+  else gun.rlLock=T.RL_STEP_TIME;
+  return "accepted";
+}
+function finishSeat(gun,emit){
+  if(!gun.chambers[gun.rlIndex]){
+    gun.chambers[gun.rlIndex]=true;
+    gun.loaded=N-emptyChambersCount(gun);
+    emit("roundLoaded",gun.rlIndex);
+  }
+  gun.rlIndex=firstEmpty(gun);gun.rlStep=0;gun.rlLock=0;
+  if(gun.rlIndex<0){
+    // A deliberately explicit close, including after the sixth round.
+    setPhase(gun,"full");
+    action(gun,"full");
+    emit("full");
+  }else{
+    setPhase(gun,"operate");
   }
 }
-export function seatRound(gun,perfect){
-  gun.lastSeatPerfect=perfect;
-  gun.rlPhase="seat";
-  gun.rlPhaseT=0;
-  gun.cylSpin+=Math.PI/3;
-  // actual load happens when seat finishes (delay differs perfect vs tolerance)
+// The model never discharges until the close animation is complete. Dry fire
+// has a separate cooldown; loaded rounds cannot disappear on a blocked input.
+export function fireRound(gun,emit=noop){
+  if(!isWeaponReady(gun)||gun.fireTimer>0)return "busy";
+  if(gun.loaded<=0){
+    gun.fireTimer=T.DRY_FIRE_COOLDOWN;emit("dry");return "dry";
+  }
+  for(let n=0;n<N;n++){
+    const i=(gun.nextIndex+n)%N;
+    if(!gun.chambers[i])continue;
+    gun.chambers[i]=false;gun.nextIndex=(i+1)%N;
+    gun.loaded=N-emptyChambersCount(gun);
+    align(gun,gun.nextIndex);
+    gun.fireTimer=T.FIRE_COOLDOWN;gun.muzzle=T.MUZZLE_TIME;
+    emit("fired",i);return "fired";
+  }
+  return "dry";
 }
-export function finishSeat(gun,hud){
-  gun.chambers[gun.rlIndex]=true;
-  gun.loaded++;
-  hud.syncCylHUD();
-  // find next empty
-  const nxt=firstEmpty(gun);
-  if(nxt<0 || gun.loaded>=6){
-    // done — close cylinder
-    gun.reloading=false;
-    gun.rlPhase="close";
-    gun.rlPhaseT=0;
-    hud.hideReloadBar();
-    hud.flashMsg("CARGADO",0.35,"#ddd");
-  } else {
-    gun.rlIndex=nxt;
-    gun.sweepT=0;
-    gun.rlPhase="sweep";
-    gun.rlPhaseT=0;
+export function updateReload(gun,dt,emit=noop){
+  if(!Number.isFinite(dt)||dt<=0)return;
+  gun.fireTimer=Math.max(0,gun.fireTimer-dt);
+  gun.muzzle=Math.max(0,gun.muzzle-dt);
+  gun.rlLock=Math.max(0,gun.rlLock-dt);
+  gun.rlActionT+=dt;
+  gun.cylAngle+=(gun.cylTarget-gun.cylAngle)*Math.min(1,dt*T.RL_DRUM_SPEED);
+  // Only timed *mechanical* transitions, never a timing minigame.
+  gun.rlPhaseT+=dt;
+  switch(gun.rlPhase){
+    case "open":
+      gun.cylOpen=Math.min(1,gun.rlPhaseT/T.RL_OPEN_TIME);
+      if(gun.rlPhaseT>=T.RL_OPEN_TIME){setPhase(gun,"operate");emit("opened");}
+      break;
+    case "seat":
+      if(gun.rlPhaseT>=T.RL_SEAT_TIME)finishSeat(gun,emit);
+      break;
+    case "close":
+      gun.cylOpen=gun.closeFrom*Math.max(0,1-gun.rlPhaseT/T.RL_CLOSE_TIME);
+      if(gun.rlPhaseT>=T.RL_CLOSE_TIME){
+        gun.cylOpen=0;setPhase(gun,"idle");action(gun,"");emit("ready");
+      }
+      break;
+    default:
+      break;
   }
 }
-
-/* ---- reload state update (per frame) ---- */
-export function updateReload(gun,dt,hud){
-  // continuous cylinder spin damping (visual)
-  gun.cylSpin*=Math.pow(0.0001,dt);
-
-  if(gun.rlPhase==="close"){
-    gun.rlPhaseT+=dt;
-    gun.cylOpen=Math.max(0,1-gun.rlPhaseT/T.RL_CLOSE_TIME);
-    if(gun.rlPhaseT>=T.RL_CLOSE_TIME){gun.cylOpen=0;gun.rlPhase="idle";}
-    return;
-  }
-  if(!gun.reloading){gun.cylOpen=Math.max(0,gun.cylOpen-dt*5);return;}
-
-  if(gun.rlPhase==="open"){
-    gun.rlPhaseT+=dt;
-    gun.cylOpen=Math.min(1,gun.rlPhaseT/T.RL_OPEN_TIME);
-    if(gun.rlPhaseT>=T.RL_OPEN_TIME){
-      gun.cylOpen=1;gun.rlPhase="sweep";gun.sweepT=0;gun.rlPhaseT=0;
-    }
-  } else if(gun.rlPhase==="sweep"){
-    gun.cylOpen=1;
-    gun.sweepT+=dt/T.RL_SWEEP_TIME;
-    if(gun.sweepT>=1){
-      // let it wrap — a passing sweep without input just loops (keeps tension,
-      // but auto-miss penalty if it loops too long to discourage ignoring it)
-      gun.sweepT=0;
-      // soft penalty: a wasted loop costs a tiny jam so skilled > lazy
-      gun.rlPhase="jam"; gun.rlPhaseT=0; hud.flashMsg("...",0.2,"#777");
-    }
-  } else if(gun.rlPhase==="seat"){
-    gun.rlPhaseT+=dt;
-    const delay=gun.lastSeatPerfect?T.RL_PERFECT_CHAIN:T.RL_SEAT_DELAY;
-    if(gun.rlPhaseT>=delay)finishSeat(gun,hud);
-  } else if(gun.rlPhase==="jam"){
-    gun.rlPhaseT+=dt;
-    if(gun.rlPhaseT>=T.RL_JAM_PENALTY){
-      gun.sweepT=0;gun.rlPhase="sweep";gun.rlPhaseT=0;
-    }
-  }
+// Stable recovery gestures for the viewmodel; independent from FPS and lights.
+export function reloadPose(gun,out){
+  const open=gun.cylOpen;
+  const swing=open*open*(3-2*open);
+  const pulse=Math.max(0,1-gun.rlActionT/T.RL_GESTURE_TIME);
+  out.open=swing;
+  out.handX=gun.rlAction==="collect"?pulse*.14:0;
+  out.handY=gun.rlAction==="collect"?pulse*.22:0;
+  out.handZ=gun.rlAction==="seat"?pulse*.13:0;
+  out.stumble=gun.rlAction==="reject"?pulse*.035:0;
+  out.roundVisible=(gun.rlPhase==="operate"&&gun.rlStep===2)||gun.rlPhase==="seat";
+  return out;
 }

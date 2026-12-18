@@ -4,7 +4,7 @@ El objetivo es un western noir en interiores: seis balas, cada una importante.
 El espacio y la luz crean decisiones de exposición, cobertura y recarga.
 Priorizar una escena de prueba que funcione antes de multiplicar escenarios.
 
-## Fase 1 — dirección visual (este PR)
+## Fase 1 — dirección visual (integrada)
 
 - Pasillo de hotel cerrado, umbral con cobertura real y mobiliario procedural.
 - Materiales en tonos de carbón, iluminación localizada con caída progresiva,
@@ -28,12 +28,28 @@ Priorizar una escena de prueba que funcione antes de multiplicar escenarios.
    si se pierde lectura; no resolverlo volviendo a iluminar todo.
 5. Probar disparar, recargar, abortar, morir y reiniciar.
 
-## Fases siguientes — pendientes
+## Fase 2 — recarga manual y respuesta audiovisual
 
-- **2 / Recarga:** sustituir la barra rítmica por interacción manual,
-  entrenable e interrumpible; feedback sonoro y gestual en cada operación,
-  recarga parcial coherente, dificultad dependiente de la iluminación sin
-  aleatoriedad punitiva.
+- R abre; D → S → W ejecuta una operación. El patrón es fijo y la munición se
+  incrementa al terminar el asentamiento. R o clic derecho cierran de forma
+  explícita, aunque el tambor esté lleno. No hay disparos durante la transición.
+- Los comandos usan WASD con el cuerpo plantado. El menú ofrece una alternativa
+  con flechas y movimiento lento. Los errores introducen una pausa breve, no
+  restablecen el progreso. No hay auto-repeat ni timing aleatorio.
+- La luz atenúa las pistas de operación; el modo de ayuda las conserva. La
+  simulación no cambia con el contraste. Munición de reserva abstracta/infinita
+  para el duelo de prueba, no una simulación de casquillos.
+- El tambor gira al alinear; la mano manipula una bala visible. Sonidos distintos
+  para pasos, error, apertura/cierre y disparos espaciales; mute en menú.
+- El estado de recarga y la munición tienen tests de transición, interrupción,
+  disparo bloqueado y secuencias reproducibles. Se probó el input real con
+  pointer lock, error, recarga parcial, cierre y reinicio en Chromium.
+
+**Pendiente de playtest:** legibilidad del modelo y del HUD en una GPU real,
+sonido percibido, velocidad de recarga y ergonomía de ambos mappings. Se
+mantiene una escena pequeña para calibrar antes de añadir armas.
+
+## Fases siguientes — pendientes
 - **3 / Duelo:** movimiento pesado con intención, cañonazos con contraste
   acústico y visual, cobertura que marca el ritmo, enemigo que telegrafía y
   toma decisiones por percepción en lugar de conocer el estado interno.

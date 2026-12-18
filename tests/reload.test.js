@@ -2,173 +2,156 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { T } from "../src/config/constants.js";
 import {
-  createGun, firstEmpty, emptyChambersCount,
-  startReload, cancelReload, reloadInput, seatRound, finishSeat, updateReload,
-  noopHud,
+  createGun, resetGun, firstEmpty, emptyChambersCount, startReload, cancelReload,
+  reloadInput, updateReload, fireRound, isWeaponReady, reloadPose, RELOAD_STEPS,
+  RELOAD_BINDINGS,
 } from "../src/game/reload.js";
 
-// Drive the reload FSM headlessly (noopHud swallows the DOM/message side effects)
-// and assert the phase transitions + chamber bookkeeping match the design.
+const tick=(g,dt)=>updateReload(g,dt+0.001);
+const make=(spent=1)=>{
+  const g=createGun();
+  for(let n=0;n<spent;n++){assert.equal(fireRound(g),"fired");tick(g,T.FIRE_COOLDOWN);}
+  return g;
+};
+const open=(g)=>{
+  assert.equal(startReload(g),true);
+  tick(g,T.RL_OPEN_TIME);
+  assert.equal(g.rlPhase,"operate");
+};
+const step=(g,direction)=>{
+  assert.equal(reloadInput(g,direction),"accepted");
+  tick(g,T.RL_STEP_TIME);
+};
+const round=(g)=>{
+  for(const {direction} of RELOAD_STEPS)step(g,direction);
+  tick(g,T.RL_SEAT_TIME);
+};
+const close=(g)=>{
+  assert.equal(cancelReload(g),true);
+  tick(g,T.RL_CLOSE_TIME);
+  assert.equal(g.rlPhase,"idle");
+};
+const invariant=g=>{
+  assert.equal(g.loaded,6-emptyChambersCount(g));
+  assert.ok(g.loaded>=0&&g.loaded<=6);
+  assert.ok(g.rlStep>=0&&g.rlStep<=RELOAD_STEPS.length);
+  assert.ok(g.cylOpen>=0&&g.cylOpen<=1);
+  assert.equal(g.reloading,["open","operate","seat","full"].includes(g.rlPhase));
+};
 
-test("createGun: fresh revolver is full and idle", () => {
-  const g = createGun();
-  assert.equal(g.loaded, 6);
-  assert.deepEqual(g.chambers, [true, true, true, true, true, true]);
-  assert.equal(g.reloading, false);
-  assert.equal(g.rlPhase, "idle");
+test("fresh gun has six rounds, valid phase and ready latch",()=>{
+  const g=createGun();invariant(g);
+  assert.equal(g.loaded,6);assert.equal(firstEmpty(g),-1);assert.ok(isWeaponReady(g));
+  assert.equal(startReload(g),false);
 });
-
-test("firstEmpty / emptyChambersCount reflect spent chambers", () => {
-  const g = createGun();
-  assert.equal(firstEmpty(g), -1);
-  assert.equal(emptyChambersCount(g), 0);
-  g.chambers = [true, false, true, false, true, true];
-  g.loaded = 4;
-  assert.equal(firstEmpty(g), 1);
-  assert.equal(emptyChambersCount(g), 2);
+test("fire consumes exactly one chamber and cannot fire twice during cooldown",()=>{
+  const g=createGun();
+  assert.equal(fireRound(g),"fired");assert.equal(g.chambers[0],false);
+  assert.equal(fireRound(g),"busy");assert.equal(g.loaded,5);
+  tick(g,T.FIRE_COOLDOWN);assert.equal(fireRound(g),"fired");
+  assert.equal(g.loaded,4);invariant(g);
 });
-
-test("startReload: no-op when full (stays idle, not reloading)", () => {
-  const g = createGun();
-  startReload(g, noopHud);
-  assert.equal(g.reloading, false);
-  assert.equal(g.rlPhase, "idle");
+test("empty gun clicks without negative ammunition",()=>{
+  const g=make(6);assert.equal(fireRound(g),"dry");
+  assert.equal(g.loaded,0);assert.equal(fireRound(g),"busy");invariant(g);
 });
-
-test("startReload: opens the cylinder targeting the first empty chamber", () => {
-  const g = createGun();
-  g.chambers = [false, false, true, true, true, true];
-  g.loaded = 4;
-  startReload(g, noopHud);
-  assert.equal(g.reloading, true);
-  assert.equal(g.rlPhase, "open");
-  assert.equal(g.rlIndex, 0);           // first empty
-  assert.equal(g.sweepT, 0);
+test("opening cannot accept commands or fire; it reaches open on time",()=>{
+  const g=make();assert.ok(startReload(g));
+  assert.equal(reloadInput(g,"right"),"busy");assert.equal(fireRound(g),"busy");
+  tick(g,T.RL_OPEN_TIME);assert.equal(g.cylOpen,1);assert.equal(g.rlStep,0);
+  invariant(g);
 });
-
-test("open -> sweep after RL_OPEN_TIME elapses", () => {
-  const g = createGun();
-  g.chambers = [false, true, true, true, true, true];
-  g.loaded = 5;
-  startReload(g, noopHud);
-  updateReload(g, T.RL_OPEN_TIME + 0.001, noopHud);
-  assert.equal(g.rlPhase, "sweep");
-  assert.equal(g.cylOpen, 1);
+test("the fixed three-step pattern has consistent mappings",()=>{
+  assert.deepEqual(RELOAD_STEPS.map(s=>s.direction),["right","down","up"]);
+  assert.deepEqual(["KeyD","KeyS","KeyW"].map(k=>RELOAD_BINDINGS.plant[k]),RELOAD_STEPS.map(s=>s.direction));
+  assert.deepEqual(["ArrowRight","ArrowDown","ArrowUp"].map(k=>RELOAD_BINDINGS.mobile[k]),RELOAD_STEPS.map(s=>s.direction));
 });
-
-test("reloadInput only seats during the sweep phase", () => {
-  const g = createGun();
-  g.chambers = [false, true, true, true, true, true];
-  g.loaded = 5;
-  startReload(g, noopHud);
-  // still in 'open' — input must be ignored
-  assert.equal(reloadInput(g, noopHud), false);
-  updateReload(g, T.RL_OPEN_TIME + 0.001, noopHud);   // now sweeping
-  g.sweepT = T.RL_SWEET_CENTER;                         // perfect spot
-  assert.equal(reloadInput(g, noopHud), true);
-  assert.equal(g.rlPhase, "seat");
+test("waiting on a step never loses progress or loads automatically",()=>{
+  const g=make(2);open(g);step(g,"right");step(g,"down");
+  tick(g,10);assert.equal(g.rlStep,2);assert.equal(g.loaded,4);
+  invariant(g);
 });
-
-test("PERFECT seat: inside the sweet window chains fast and loads the chamber", () => {
-  const g = createGun();
-  g.chambers = [false, true, true, true, true, true];
-  g.loaded = 5;
-  startReload(g, noopHud);
-  updateReload(g, T.RL_OPEN_TIME + 0.001, noopHud);
-  g.sweepT = T.RL_SWEET_CENTER;             // dead-center = perfect
-  reloadInput(g, noopHud);
-  assert.equal(g.lastSeatPerfect, true);
-  assert.equal(g.rlPhase, "seat");
-  // seat completes after the (short) perfect-chain delay
-  updateReload(g, T.RL_PERFECT_CHAIN + 0.001, noopHud);
-  assert.equal(g.loaded, 6);
-  assert.equal(g.chambers[0], true);
-  // last chamber filled -> close
-  assert.equal(g.rlPhase, "close");
-  assert.equal(g.reloading, false);
+test("a correct seat adds only one round and only after the animation",()=>{
+  const g=make(2);open(g);step(g,"right");step(g,"down");
+  assert.equal(reloadInput(g,"up"),"accepted");
+  assert.equal(g.rlPhase,"seat");assert.equal(g.loaded,4);
+  assert.equal(reloadInput(g,"up"),"busy");
+  tick(g,T.RL_SEAT_TIME);assert.equal(g.loaded,5);
+  assert.equal(g.rlIndex,1);assert.equal(g.rlStep,0);
+  assert.equal(g.rlPhase,"operate");invariant(g);
 });
-
-test("TOLERANCE seat uses the slower seat delay", () => {
-  const g = createGun();
-  g.chambers = [false, true, true, true, true, true];
-  g.loaded = 5;
-  startReload(g, noopHud);
-  updateReload(g, T.RL_OPEN_TIME + 0.001, noopHud);
-  // just outside the sweet window but inside tolerance
-  g.sweepT = T.RL_SWEET_CENTER + (T.RL_SWEET_WIDTH + T.RL_TOLERANCE) / 2;
-  reloadInput(g, noopHud);
-  assert.equal(g.lastSeatPerfect, false);
-  assert.equal(g.rlPhase, "seat");
-  // not seated after the (short) perfect delay...
-  updateReload(g, T.RL_PERFECT_CHAIN + 0.001, noopHud);
-  assert.equal(g.loaded, 5);
-  // ...but seated after the full tolerance seat delay
-  updateReload(g, T.RL_SEAT_DELAY, noopHud);
-  assert.equal(g.loaded, 6);
+test("repeated rapid key commands cannot skip a mechanical dwell",()=>{
+  const g=make();open(g);assert.equal(reloadInput(g,"right"),"accepted");
+  for(let i=0;i<20;i++)assert.equal(reloadInput(g,"down"),"busy");
+  assert.equal(g.rlStep,1);assert.equal(g.loaded,5);invariant(g);
 });
-
-test("MISS jams, then the jam penalty returns to sweep without loading", () => {
-  const g = createGun();
-  g.chambers = [false, true, true, true, true, true];
-  g.loaded = 5;
-  startReload(g, noopHud);
-  updateReload(g, T.RL_OPEN_TIME + 0.001, noopHud);
-  g.sweepT = T.RL_SWEET_CENTER + T.RL_TOLERANCE + 0.05;   // outside tolerance = miss
-  reloadInput(g, noopHud);
-  assert.equal(g.rlPhase, "jam");
-  assert.equal(g.loaded, 5);                               // nothing loaded on a miss
-  updateReload(g, T.RL_JAM_PENALTY + 0.001, noopHud);
-  assert.equal(g.rlPhase, "sweep");
-  assert.equal(g.sweepT, 0);
-  assert.equal(g.loaded, 5);
+test("wrong command recovers at the same step without discarding rounds",()=>{
+  const g=make(3);open(g);round(g);step(g,"right");
+  assert.equal(reloadInput(g,"up"),"rejected");assert.equal(g.rlStep,1);
+  assert.equal(g.loaded,4);assert.equal(reloadInput(g,"down"),"busy");
+  tick(g,T.RL_ERROR_TIME);step(g,"down");step(g,"up");tick(g,T.RL_SEAT_TIME);
+  assert.equal(g.loaded,5);invariant(g);
 });
-
-test("sweep wrap without input self-penalizes with a jam", () => {
-  const g = createGun();
-  g.chambers = [false, true, true, true, true, true];
-  g.loaded = 5;
-  startReload(g, noopHud);
-  updateReload(g, T.RL_OPEN_TIME + 0.001, noopHud);
-  // advance past a full sweep with no seat input
-  updateReload(g, T.RL_SWEEP_TIME + 0.001, noopHud);
-  assert.equal(g.rlPhase, "jam");
+test("empty-to-full reload requires precisely six completed operations, explicit close",()=>{
+  const g=make(6);open(g);
+  for(let i=1;i<=6;i++){round(g);assert.equal(g.loaded,i);invariant(g);}
+  assert.equal(g.rlPhase,"full");assert.equal(fireRound(g),"busy");
+  assert.equal(reloadInput(g,"right"),"busy");close(g);assert.equal(g.loaded,6);
+  assert.equal(fireRound(g),"fired");
 });
-
-test("multi-chamber reload: seats advance to the next empty, not done early", () => {
-  const g = createGun();
-  g.chambers = [false, false, true, true, true, true];
-  g.loaded = 4;
-  startReload(g, noopHud);
-  updateReload(g, T.RL_OPEN_TIME + 0.001, noopHud);
-  // seat chamber 0 (perfect)
-  g.sweepT = T.RL_SWEET_CENTER;
-  reloadInput(g, noopHud);
-  updateReload(g, T.RL_PERFECT_CHAIN + 0.001, noopHud);
-  assert.equal(g.loaded, 5);
-  assert.equal(g.chambers[0], true);
-  // NOT done — advanced to next empty (chamber 1), back to sweep
-  assert.equal(g.reloading, true);
-  assert.equal(g.rlPhase, "sweep");
-  assert.equal(g.rlIndex, 1);
+test("partial reload preserves old and newly seated ammunition",()=>{
+  const g=make(4);open(g);round(g);round(g);
+  assert.equal(g.loaded,4);assert.deepEqual(g.chambers,[true,true,false,false,true,true]);
+  close(g);assert.equal(g.loaded,4);
+  tick(g,T.FIRE_COOLDOWN);assert.equal(fireRound(g),"fired");invariant(g);
 });
-
-test("cancelReload bails to the close phase immediately", () => {
-  const g = createGun();
-  g.chambers = [false, false, true, true, true, true];
-  g.loaded = 4;
-  startReload(g, noopHud);
-  cancelReload(g, noopHud);
-  assert.equal(g.reloading, false);
-  assert.equal(g.rlPhase, "close");
+test("cancel mid-seat drops only the incomplete operation",()=>{
+  const g=make(3);open(g);round(g);step(g,"right");step(g,"down");
+  assert.equal(reloadInput(g,"up"),"accepted");
+  close(g);assert.equal(g.loaded,4);invariant(g);
+  open(g);assert.equal(g.rlStep,0);round(g);assert.equal(g.loaded,5);
 });
-
-test("close phase settles back to idle after RL_CLOSE_TIME", () => {
-  const g = createGun();
-  g.chambers = [false, false, true, true, true, true];
-  g.loaded = 4;
-  startReload(g, noopHud);
-  cancelReload(g, noopHud);
-  updateReload(g, T.RL_CLOSE_TIME + 0.001, noopHud);
-  assert.equal(g.rlPhase, "idle");
-  assert.equal(g.cylOpen, 0);
+test("cancel during opening closes smoothly from the current fraction",()=>{
+  const g=make();assert.ok(startReload(g));
+  tick(g,T.RL_OPEN_TIME*.3);const before=g.cylOpen;
+  assert.ok(cancelReload(g));assert.equal(g.cylOpen,before);
+  tick(g,T.RL_CLOSE_TIME*.4);assert.ok(g.cylOpen<before&&g.cylOpen>0);
+  assert.equal(fireRound(g),"busy");assert.equal(startReload(g),false);
+  tick(g,T.RL_CLOSE_TIME);assert.ok(isWeaponReady(g));invariant(g);
+});
+test("reset during reload clears every timer, gesture, chamber and latch",()=>{
+  const g=make(3);open(g);step(g,"right");step(g,"down");
+  resetGun(g);assert.deepEqual(g,createGun());invariant(g);
+});
+test("events record successful steps, errors, completion and closing",()=>{
+  const g=make(),events=[],emit=(name,detail)=>events.push([name,detail]);
+  startReload(g,emit);updateReload(g,T.RL_OPEN_TIME,emit);
+  reloadInput(g,"left",emit);updateReload(g,T.RL_ERROR_TIME,emit);
+  for(const d of ["right","down","up"]){reloadInput(g,d,emit);updateReload(g,T.RL_STEP_TIME,emit);}
+  updateReload(g,T.RL_SEAT_TIME,emit);cancelReload(g,emit);updateReload(g,T.RL_CLOSE_TIME,emit);
+  assert.deepEqual(events.map(e=>e[0]),["started","opened","stepRejected","stepAccepted","stepAccepted","stepAccepted","roundLoaded","full","closing","ready"]);
+});
+test("visual pose reports a loose round only during the valid operation",()=>{
+  const g=make();const out={};
+  assert.equal(reloadPose(g,out).roundVisible,false);open(g);step(g,"right");step(g,"down");
+  assert.equal(reloadPose(g,out).roundVisible,true);
+  reloadInput(g,"up");assert.equal(reloadPose(g,out).roundVisible,true);
+  tick(g,T.RL_SEAT_TIME);assert.equal(reloadPose(g,out).roundVisible,false);
+});
+test("invalid dt has no effect",()=>{
+  const g=make();open(g);const snapshot=structuredClone(g);
+  for(const dt of [-1,0,NaN,Infinity])updateReload(g,dt);
+  assert.deepEqual(g,snapshot);
+});
+test("random interleavings of input, cancel, fire, reset and tick preserve invariants",()=>{
+  // Seeded generator makes the regression reproducible.
+  let seed=2026;
+  const rng=()=>{seed=(seed*48271)%2147483647;return seed/2147483647;};
+  const g=createGun();
+  const operations=[
+    ()=>fireRound(g),()=>startReload(g),()=>cancelReload(g),
+    ()=>reloadInput(g,"left"),()=>reloadInput(g,"right"),()=>reloadInput(g,"down"),
+    ()=>reloadInput(g,"up"),()=>updateReload(g,.02+rng()*.45),()=>resetGun(g),
+  ];
+  for(let i=0;i<3000;i++){operations[Math.floor(rng()*operations.length)]();invariant(g);}
 });

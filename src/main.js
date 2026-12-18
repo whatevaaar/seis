@@ -18,10 +18,11 @@ import { rayBox } from "./game/rayBox.js";
 import { sampleLight } from "./game/light.js";
 import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight } from "./scene/hotel.js";
 import {
-  createGun, firstEmpty,
+  createGun, resetGun, isWeaponReady, fireRound, RELOAD_STEPS, RELOAD_BINDINGS, reloadPose,
   startReload as rlStartReload, cancelReload as rlCancelReload,
   reloadInput as rlReloadInput, updateReload as rlUpdateReload,
 } from "./game/reload.js";
+import { createSound } from "./audio/sound.js";
 import { worldWGSL } from "../shaders/world.js";
 import { shadowWGSL } from "../shaders/shadow.js";
 import { bloodWGSL } from "../shaders/blood.js";
@@ -38,8 +39,13 @@ const errEl=document.getElementById("err");
 const cylEl=document.getElementById("cyl");
 const xhEl=document.getElementById("xh");
 const rlEl=document.getElementById("rl");
-const rlSweet=rlEl.querySelector(".sweet");
-const rlMk=rlEl.querySelector(".mk");
+const rlKeys=Array.from(rlEl.querySelectorAll("kbd"));
+const rlCaption=document.getElementById("rlcaption");
+const reloadModeEl=document.getElementById("reload-mode");
+const bindingLabel=document.querySelector(".binding");
+const reloadHelpEl=document.getElementById("reload-help");
+const soundEnabledEl=document.getElementById("sound-enabled");
+const sound=createSound();
 const hitEl=document.getElementById("hit");
 const dmgDirEl=document.getElementById("dmgdir");
 const msgEl=document.getElementById("msg");
@@ -552,7 +558,10 @@ function trajeFire(){
   for(let i=0;i<4;i++){
     addSpark(mx,my,mz,(Math.random()*2-1)*2.5,Math.random()*2+1,(Math.random()*2-1)*2.5,0.12+Math.random()*0.1);
   }
-  traje.muzzle=0.09;   // light the white muzzle-flash star for ~1-2 frames (visual tell he SHOT)
+  traje.muzzle=T.MUZZLE_TIME;
+  const sx=mx-player.pos[0],sz=mz-player.pos[2];
+  const distance=Math.hypot(sx,sz);
+  sound.shot((sx*cam.right[0]+sz*cam.right[2])/Math.max(1,distance),distance);
   if(Math.random()<=acc){ hitPlayer(); }
 }
 // FSM + motion. dt-driven. Called from the main loop while the match is live.
@@ -1042,8 +1051,8 @@ function gcyl(cx,cy,z0,z1,rad,n,mat,capMat){
   // end caps (front -z, back +z) as triangle fans
   for(let i=0;i<n;i++){
     const p=ring[i], q=ring[(i+1)%n];
-    gpush([cx,cy,z0],[p[0],p[1],z0],[q[0],q[1],z0],[cx,cy,z0], 0,0,-1, capMat);
-    gpush([cx,cy,z1],[q[0],q[1],z1],[p[0],p[1],z1],[cx,cy,z1], 0,0, 1, capMat);
+    gpush([cx,cy,z0],[q[0],q[1],z0],[p[0],p[1],z0],[cx,cy,z0], 0,0,-1, capMat);
+    gpush([cx,cy,z1],[p[0],p[1],z1],[q[0],q[1],z1],[cx,cy,z1], 0,0, 1, capMat);
   }
 }
 
@@ -1085,7 +1094,7 @@ for(let i=0;i<6;i++){
   chamberFaceIdx.push([before,gunBase.length]);
 }
 const drumEnd=gunBase.length;
-const drumHome=gunBase.slice(drumStart,drumEnd).map(g=>g.p.slice());
+const drumHome=gunBase.slice(drumStart,drumEnd).map(g=>({p:g.p.slice(),n:g.n.slice()}));
 // Beveled frame and a slim guard silhouette.
 gbox(-.047,-.10,-.065,.047,.082,.12,10);
 gSegment([0,-.10,-.04],[0,-.20,.025],.026,.025,6,10);
@@ -1107,8 +1116,7 @@ gSegment([.09,-.27,.21],[.093,-.12,.11],.04,.032,6,17);
 gSegment([.093,-.12,.11],[.037,-.115,.071],.031,.022,6,17);
 gSegment([.07,-.43,.34],[.12,-.55,.40],.105,.11,8,19);
 gSegment([.12,-.54,.40],[.25,-.95,.55],.12,.16,8,18);
-// Support hand emerges into view only as the cylinder opens. It is a visual
-// first pass; a later gameplay phase will attach individual actions to FSM events.
+// The off-hand performs separate gestures for each state in the reload FSM.
 const supportStart=gunBase.length;
 gSegment([-.32,-.19,.10],[-.46,-.35,.24],.083,.098,7,17);
 for(let k=0;k<4;k++){
@@ -1121,6 +1129,11 @@ gSegment([-.46,-.35,.24],[-.53,-.43,.30],.099,.105,8,19);
 gSegment([-.53,-.43,.30],[-.69,-.89,.53],.12,.155,8,18);
 const supportEnd=gunBase.length;
 const supportHome=gunBase.slice(supportStart,supportEnd).map(g=>g.p.slice());
+const looseRoundStart=gunBase.length;
+gcyl(-.235,.067,.012,.135,.019,8,12,12);
+const looseRoundEnd=gunBase.length;
+const looseRoundHome=gunBase.slice(looseRoundStart,looseRoundEnd).map(g=>g.p.slice());
+
 // (6) WHITE MUZZLE-FLASH STAR at the barrel tip (z=-1.02), scaled 0->1 on fire.
 const GUN_MUZZLE=[0.0, 0.03, -1.03];
 const gunFlashIdx=[];
@@ -1175,79 +1188,82 @@ const cam={
 };
 
 /* ---------------------------------------------------------------------------
-   REVOLVER + RELOAD STATE MACHINE (state lives in `gun`; the FSM transitions
-   are the pure, unit-tested core imported from ./game/reload.js. The DOM/HUD
-   side effects it needs are injected via `rlHud`, so behavior is byte-identical
-   to the original inline functions while the transitions stay testable.)
+   REVOLVER + RELOAD STATE MACHINE — pure mechanics with domain events for
+   sound, control lock and HUD updates. Rendering never changes ammunition.
    ------------------------------------------------------------------------ */
 const gun=createGun();
-// side-effect bag the reload FSM calls into (DOM message flashes + HUD mirror +
-// the timing bar's show/position/hide). These are the exact side effects the
-// original inline reload functions performed.
-const rlHud={
-  flashMsg(text,hold,color){ flashMsg(text,hold,color); },
-  syncCylHUD(){ syncCylHUD(); },
-  showReloadBar(center,halfW){
-    rlEl.style.display="block";
-    const w=halfW*2*100;                      // percent width
-    rlSweet.style.left=((center-halfW)*100)+"%";
-    rlSweet.style.width=w+"%";
-  },
-  hideReloadBar(){ rlEl.style.display="none"; },
-};
-// thin wrappers so call sites stay identical to the single-file original.
-function startReload(){ rlStartReload(gun,rlHud); }
-function cancelReload(){ rlCancelReload(gun,rlHud); }
-function reloadInput(){ return rlReloadInput(gun,rlHud); }
-function updateReload(dt){ rlUpdateReload(gun,dt,rlHud); }
+let reloadMode="plant";
+let reloadHelp=false;
+let lastReloadCue="";
+function onGunEvent(event,detail){
+  sound.cue(event,detail);
+  if(event==="started"||event==="closing"||event==="ready")clearKeys();
+  if(event==="roundLoaded"||event==="started"||event==="closing"||event==="ready")syncCylHUD();
+}
+function toggleReload(){
+  if(gun.rlPhase==="close")return;
+  if(gun.reloading){rlCancelReload(gun,onGunEvent);return;}
+  if(!rlStartReload(gun,onGunEvent)&&gun.loaded===6)flashMsg("LLENO",0.25,"#888");
+}
+function cancelReload(){rlCancelReload(gun,onGunEvent);}
+function updateReload(dt){rlUpdateReload(gun,dt,onGunEvent);}
 
 /* ---- FIRE ---- */
-let fireQueued=false;
 function tryFire(){
-  if(gun.fireTimer>0)return;
-  // If reloading: firing CANCELS the reload, snaps cylinder shut, fires what's loaded.
-  if(gun.reloading){
-    cancelReload();
-    // fall through to fire this same click if a round is chambered
-  }
-  if(gun.loaded<=0){ flashMsg("CLIC",0.25,"#888"); gun.fireTimer=0.18; return; }
-  // consume a loaded chamber (first loaded one)
-  for(let i=0;i<6;i++){ if(gun.chambers[i]){ gun.chambers[i]=false; break; } }
-  gun.loaded--;
-  gun.fireTimer=T.FIRE_COOLDOWN;
-  // recoil kick
+  const result=fireRound(gun,onGunEvent);
+  if(result==="dry"){flashMsg("CLIC",0.25,"#888");return;}
+  if(result!=="fired")return;
+  // Sample current aim before the new shot's visual recoil, not the prior RAF.
+  updateCamera(0);
+  doHitscan();
+  sound.shot();
   player.recoilPitch+=T.RECOIL_PITCH;
   player.recoilYaw+=(Math.random()*2-1)*T.RECOIL_YAW;
   player.weaponRise+=T.WEAPON_RISE;
-  gun.cylSpin+=Math.PI/3;  // advance cylinder a notch
-  gun.muzzle=0.08;         // light the white muzzle-flash star for ~1-2 frames (visual)
-  // crosshair flash
   xhEl.classList.add("recoil");
   setTimeout(()=>xhEl.classList.remove("recoil"),90);
-  // hitscan
-  doHitscan();
   syncCylHUD();
 }
 
 /* ---- HUD sync ---- */
 function syncCylHUD(){
   for(let i=0;i<6;i++){
-    const e=chamberEls[i];
-    e.className="ch "+(gun.chambers[i]?"l":"e");
-    if(gun.reloading && i===gun.rlIndex && (gun.rlPhase==="sweep"||gun.rlPhase==="jam"))
-      e.classList.add("active");
+    const el=chamberEls[i];
+    el.className="ch "+(gun.chambers[i]?"l":"e");
+    if(gun.reloading&&i===gun.rlIndex)el.classList.add("active");
   }
 }
+const RELOAD_GLYPHS={plant:["D","S","W"],mobile:["→","↓","↑"]};
 function updateReloadHUD(){
-  if(gun.reloading && gun.rlPhase==="sweep"){
-    rlMk.style.left=(gun.sweepT*100)+"%";
-    rlMk.style.opacity="1";
-  } else if(gun.rlPhase==="jam"){
-    rlMk.style.opacity="0.3";
+  const active=pointerLocked&&!player.dead&&!isWeaponReady(gun);
+  rlEl.hidden=!active;
+  xhEl.style.visibility=active?"hidden":"visible";
+  if(!active){lastReloadCue="";return;}
+  const rejected=gun.rlAction==="reject"&&gun.rlLock>0;
+  const steps=gun.rlPhase==="operate"||gun.rlPhase==="seat";
+  const cue=gun.rlPhase+":"+gun.rlStep+":"+rejected+":"+reloadMode;
+  if(cue!==lastReloadCue){
+    lastReloadCue=cue;
+    for(let i=0;i<rlKeys.length;i++){
+      const el=rlKeys[i];
+      el.textContent=RELOAD_GLYPHS[reloadMode][i];
+      el.hidden=!steps;
+      el.className=i<gun.rlStep?"done":i===gun.rlStep?"next":"";
+    }
+    if(rejected)rlCaption.textContent="CORRIGE EL PASO";
+    else if(gun.rlPhase==="operate")rlCaption.textContent=RELOAD_STEPS[gun.rlStep].label+" · R CERRAR";
+    else if(gun.rlPhase==="full")rlCaption.textContent="LISTO · R CERRAR";
+    else if(gun.rlPhase==="seat")rlCaption.textContent="CARGANDO";
+    else if(gun.rlPhase==="open")rlCaption.textContent="ABRIENDO";
+    else rlCaption.textContent="CERRANDO";
+    syncCylHUD();
   }
-  syncCylHUD();
+  // The exact command never changes with light. Only the visual hint and the
+  // model lose contrast; accessibility mode leaves the cue fully legible.
+  const reach=playerLight[3];
+  const clarity=reloadHelp?1:Math.max(.28,Math.min(1,reach*1.7+.12));
+  rlEl.style.setProperty("--hint-opacity",clarity.toFixed(2));
 }
-
 /* ---------------------------------------------------------------------------
    HITSCAN — ray from camera through colliders (slab test), nearest hit.
    ------------------------------------------------------------------------ */
@@ -1318,7 +1334,7 @@ let dmgDirFade=0, dmgDirAngle=0;
 let deathT=0;                       // >0 while the death screen holds before reset
 function playerDeath(){
   if(player.dead)return;
-  player.dead=true; deathT=0;
+  player.dead=true; deathT=0;clearKeys();
   flashMsg("ESTÁS MUERTO — ENTER",1e9,"#d4111a");
 }
 // player killed El Traje: satisfying drop + a pool of blood, encounter won.
@@ -1414,57 +1430,61 @@ function spawnEnvImpact(x,y,z,nx,ny,nz){
 const keys=Object.create(null);
 let pointerLocked=false;
 
-startEl.addEventListener("click",async()=>{
+function clearKeys(){for(const key of Object.keys(keys))keys[key]=false;}
+startEl.querySelector(".go").addEventListener("click",async()=>{
+  sound.resume();
   const ok=await ensureBoot();
   if(!ok)return;
   try{await cvs.requestPointerLock();}catch(e){}
 });
+reloadModeEl.addEventListener("change",()=>{
+  if(isWeaponReady(gun))reloadMode=reloadModeEl.value;
+  else reloadModeEl.value=reloadMode;
+  bindingLabel.textContent=RELOAD_GLYPHS[reloadMode].join(" ");
+});
+reloadHelpEl.addEventListener("change",()=>{reloadHelp=reloadHelpEl.checked;});
+soundEnabledEl.addEventListener("change",()=>sound.setEnabled(soundEnabledEl.checked));
 document.addEventListener("pointerlockchange",()=>{
   pointerLocked=(document.pointerLockElement===cvs);
+  clearKeys();
   startEl.style.display=pointerLocked?"none":"flex";
+  reloadModeEl.disabled=!isWeaponReady(gun);
 });
+window.addEventListener("blur",clearKeys);
 document.addEventListener("mousemove",(e)=>{
-  if(!pointerLocked)return;
-  player.yaw   -= e.movementX*T.MOUSE_SENS;
-  player.pitch -= e.movementY*T.MOUSE_SENS;
+  if(!pointerLocked||player.dead)return;
+  player.yaw-=e.movementX*T.MOUSE_SENS;
+  player.pitch-=e.movementY*T.MOUSE_SENS;
   const lim=Math.PI/2-0.05;
   if(player.pitch>lim)player.pitch=lim;
   if(player.pitch<-lim)player.pitch=-lim;
 });
 document.addEventListener("mousedown",(e)=>{
-  if(!pointerLocked)return;
-  if(player.dead)return;         // no firing/reload input while dead; ENTER to restart
-  if(e.button===0){
-    // LEFT-CLICK is contextual:
-    //  - mid-reload sweep -> it's the SEAT (rhythm) input for the current chamber.
-    //  - otherwise         -> fire.
-    if(gun.reloading){
-      reloadInput();           // seat / jam judging (ignored unless in sweep phase)
-    } else {
-      tryFire();
-    }
-  } else if(e.button===2){
-    // RIGHT-CLICK = commit-to-fire: snaps the cylinder shut and shoots whatever
-    // is loaded (e.g. 3 of 6). This is the cancelable-reload "bail out" action.
-    tryFire();
-  }
+  if(!pointerLocked||player.dead)return;
+  if(e.button===0)tryFire();
+  else if(e.button===2)cancelReload();
 });
-// no browser context menu during play (right-click is a game input)
-window.addEventListener("contextmenu",(e)=>{ if(pointerLocked)e.preventDefault(); });
+window.addEventListener("contextmenu",(e)=>{if(pointerLocked)e.preventDefault();});
 document.addEventListener("keydown",(e)=>{
   const k=e.code;
+  if(pointerLocked&&(k.startsWith("Arrow")||k==="Space"))e.preventDefault();
+  if(e.repeat||keys[k])return;
   keys[k]=true;
-  // DEBUG overlay toggle — works whether or not the mouse is locked, so you can
-  // read numbers off the screen even if the 3D is black or you're at the menu.
-  if(k==="Backquote"){ dbg.on=!dbg.on; dbgEl.style.display=dbg.on?"block":"none";
-    if(!dbg.on)dbgEl.textContent=""; e.preventDefault(); return; }
+  if(k==="Backquote"){
+    dbg.on=!dbg.on;dbgEl.style.display=dbg.on?"block":"none";
+    if(!dbg.on)dbgEl.textContent="";
+    e.preventDefault();return;
+  }
   if(!pointerLocked)return;
-  if(k==="Enter"){resetEncounter();return;}   // works even while dead (restart)
-  if(player.dead)return;                        // other game inputs frozen on death
-  if(k==="KeyR")startReload();
-  if(k==="Space" && player.onGround){ player.vel[1]=T.JUMP_VEL; player.onGround=false; }
-  // allow a dedicated reload-timing key too (F) for players who prefer it
-  if(k==="KeyF" && gun.reloading && gun.rlPhase==="sweep")reloadInput();
+  if(k==="Enter"){resetEncounter();return;}
+  if(player.dead)return;
+  if(k==="KeyR"){toggleReload();return;}
+  if(!isWeaponReady(gun)){
+    const direction=RELOAD_BINDINGS[reloadMode][k];
+    if(direction)rlReloadInput(gun,direction,onGunEvent);
+    return;
+  }
+  if(k==="Space"&&player.onGround){player.vel[1]=T.JUMP_VEL;player.onGround=false;}
 });
 document.addEventListener("keyup",(e)=>{keys[e.code]=false;});
 
@@ -1477,13 +1497,17 @@ function resetEncounter(){
   player.yaw=Math.PI;player.pitch=0;
   player.hp=T.PLAYER_HP;player.dead=false;player.hitReact=0;deathT=0;
   hitFade=0;dmgDirFade=0;hitEl.style.opacity=0;dmgDirEl.style.opacity=0;
-  gun.chambers=[true,true,true,true,true,true];gun.loaded=6;
-  gun.reloading=false;gun.rlPhase="idle";gun.cylOpen=0;
+  resetGun(gun);
+  clearKeys();player.onGround=true;
+  player.recoilPitch=0;player.recoilYaw=0;player.weaponRise=0;
+  player.weaponSwayX=0;player.weaponSwayY=0;player.landDip=0;
+  player.bobBlend=0;player.bobPhase=0;
+  lastReloadCue="";
   bloodCount=0;bloodHead=0;bloodDirty=true;sparkActive=0;
   attachCount=0;attachHead=0;              // clear blood stuck to the (now reset) figure
   for(const d of dummies)d.hp=240;
   resetTraje();
-  rlEl.style.display="none";
+  rlEl.hidden=true;
   syncCylHUD();
   flashMsg("RECARGA EL HOTEL",0.6,"#d4111a");
 }
@@ -1499,13 +1523,16 @@ function updateMovement(dt){
   const fx=-sinY, fz=-cosY;      // forward
   const rx= cosY, rz=-sinY;      // right
   let ix=0,iz=0;
-  if(keys["KeyW"]){ix+=fx;iz+=fz;}
-  if(keys["KeyS"]){ix-=fx;iz-=fz;}
-  if(keys["KeyD"]){ix+=rx;iz+=rz;}
-  if(keys["KeyA"]){ix-=rx;iz-=rz;}
+  const manipulating=!isWeaponReady(gun);
+  if(!manipulating||reloadMode==="mobile"){
+    if(keys.KeyW){ix+=fx;iz+=fz;}
+    if(keys.KeyS){ix-=fx;iz-=fz;}
+    if(keys.KeyD){ix+=rx;iz+=rz;}
+    if(keys.KeyA){ix-=rx;iz-=rz;}
+  }
   const il=Math.hypot(ix,iz);
-  const sprint=keys["ShiftLeft"]||keys["ShiftRight"];
-  const maxV=sprint?T.SPRINT_MAX:T.MOVE_MAX;
+  const sprint=!manipulating&&(keys.ShiftLeft||keys.ShiftRight);
+  const maxV=manipulating?T.RL_MOBILE_SPEED:sprint?T.SPRINT_MAX:T.MOVE_MAX;
   if(il>0){ix/=il;iz/=il;}
 
   const accel=player.onGround?T.MOVE_ACCEL:T.AIR_ACCEL;
@@ -1520,7 +1547,7 @@ function updateMovement(dt){
     // friction decel (heavy but not instant)
     const hs=Math.hypot(player.vel[0],player.vel[2]);
     if(hs>0){
-      const drop=Math.min(hs,T.GROUND_FRICTION*dt);
+      const drop=Math.min(hs,T.GROUND_FRICTION*dt*(manipulating?3:1));
       const s=(hs-drop)/hs;
       player.vel[0]*=s;player.vel[2]*=s;
     }
@@ -1834,21 +1861,33 @@ const gunModel=new Float32Array(16);
 const gunMVP=new Float32Array(16);
 const gunProj=new Float32Array(16);
 const gunData=new Float32Array(16+16+4+4);
+const gunPose={open:0,handX:0,handY:0,handZ:0,stumble:0,roundVisible:false};
 function updateGun(){
-  // rewrite chamber matIds: loaded chambers filled bright dot, empty chambers open hole
+  reloadPose(gun,gunPose);
   for(let i=0;i<6;i++){
     const [a,b]=chamberFaceIdx[i];
     const mat=gun.chambers[i]?12:13;
     for(let v=a;v<b;v++)gunBase[v].m=mat;
   }
-  const open=gun.cylOpen;
+  const open=gunPose.open;
+  const c=Math.cos(gun.cylAngle),s=Math.sin(gun.cylAngle);
   for(let i=drumStart;i<drumEnd;i++){
-    const p=drumHome[i-drumStart],g=gunBase[i].p;
-    g[0]=p[0]-.235*open; g[1]=p[1]-.015*open;g[2]=p[2];
+    const home=drumHome[i-drumStart],g=gunBase[i],p=home.p,n=home.n;
+    g.p[0]=p[0]*c-p[1]*s-.235*open;g.p[1]=p[0]*s+p[1]*c-.015*open;g.p[2]=p[2];
+    g.n[0]=n[0]*c-n[1]*s;g.n[1]=n[0]*s+n[1]*c;g.n[2]=n[2];
   }
   for(let i=supportStart;i<supportEnd;i++){
     const p=supportHome[i-supportStart],g=gunBase[i].p;
-    g[0]=p[0]-.32*(1-open);g[1]=p[1]-1.8*(1-open);g[2]=p[2];
+    g[0]=p[0]-.32*(1-open)-gunPose.handX+gunPose.stumble;
+    g[1]=p[1]-1.8*(1-open)-gunPose.handY;
+    g[2]=p[2]+gunPose.handZ;
+  }
+  for(let i=looseRoundStart;i<looseRoundEnd;i++){
+    const p=looseRoundHome[i-looseRoundStart],g=gunBase[i].p;
+    const visible=gunPose.roundVisible?open:0;
+    g[0]=p[0]*visible-gunPose.handX;
+    g[1]=p[1]*visible-gunPose.handY-1.5*(1-visible);
+    g[2]=p[2]*visible+gunPose.handZ;
   }
   // scale the WHITE MUZZLE-FLASH STAR: full on the fire frame(s), collapsed to a point
   // (invisible) otherwise. Hard on/off => a 1-2 frame action mark. No allocation.
@@ -1878,15 +1917,15 @@ function updateGun(){
   const GS=0.44;                               // overall gun scale (mesh is ~1.6u long)
   // place: x right, y down, z forward (negative). Sits low-right, barrel down-alley.
   // py raised so the fat cylinder/drum (the hero detail) clears the bottom of frame.
-  const px= 0.18 + player.weaponSwayX*0.5;
-  const py= -0.16 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
+  const px= 0.18-open*.08 + player.weaponSwayX*0.5;
+  const py= -0.16+open*.10 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
             - player.weaponSwayY*0.4;
-  const pz= -0.49 + player.weaponRise*0.3;
+  const pz= -0.49-open*.14 + player.weaponRise*0.3;
   // apply a little pitch from recoil to tilt the muzzle up
-  const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3;
+  const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3-open*.24;
   const ct=Math.cos(-tilt),st=Math.sin(-tilt);
   // base yaw cant (barrel angled slightly left-across-frame) + reload swing-out.
-  const openYaw=gun.cylOpen*0.5 + 0.12;        // 0.12 = canted ready pose
+  const openYaw=open*0.68 + 0.12;        // 0.12 = canted ready pose
   const cy=Math.cos(openYaw), sy=Math.sin(openYaw);
   // compose scale * yaw(Y) * pitch(X) by hand into the 3x3 (column-major), no alloc.
   // pitch rows: Ry(tilt) about X. Then yaw about Y. Fold GS onto every axis.
@@ -1977,8 +2016,6 @@ function frame(now){
   if(dt>0.05)dt=0.05;   // clamp big hitches
 
   if(pointerLocked && !player.dead){
-    if(gun.fireTimer>0)gun.fireTimer-=dt;
-    if(gun.muzzle>0)gun.muzzle-=dt;    // decay the white muzzle-flash window (visual)
     updateMovement(dt);
     updateReload(dt);
     updateTraje(dt);
@@ -2006,7 +2043,8 @@ window.__peek = function(){
   return {
     px:+player.pos[0].toFixed(2), py:+player.pos[1].toFixed(2), pz:+player.pos[2].toFixed(2),
     yaw:+player.yaw.toFixed(2), pitch:+player.pitch.toFixed(2),
-    loaded:gun.loaded, hp:player.hp,
+    loaded:gun.loaded, hp:player.hp, reloadPhase:gun.rlPhase, reloadStep:gun.rlStep,
+    chambers:gun.chambers.slice(), reloadMode, reloadLock:gun.rlLock,
     trajeX:+traje.x.toFixed(2), trajeZ:+traje.z.toFixed(2),
     trajeAlive:traje.alive, trajeState:traje.state,
     trajeLean:+traje.lean.toFixed(2), trajeCanSee:traje.canSee,
@@ -2041,6 +2079,7 @@ window.__noir_dbg = {
   poseReload(){
     gun.cylOpen=1.0;
     gun.chambers=[true,false,true,false,false,true]; gun.loaded=3;
+    gun.rlPhase="operate";gun.rlIndex=1;gun.rlStep=1;gun.reloading=true;
   },
   // splatter red flesh blood across El Traje's chest/coat facing the camera (-z).
   // Routes through the hitscan flesh path so the blood ATTACHES to the figure.

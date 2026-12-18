@@ -33,15 +33,16 @@ export const T = {
   DAMAGE            : 60,     // per hit (dummy just soaks it, scaffold)
   BULLET_RANGE      : 120.0,
   /* --- THE RELOAD (the heart) --- */
-  RL_SWEEP_TIME     : 0.70,   // s for the marker to sweep one chamber's arc
-  RL_SWEET_CENTER   : 0.76,   // sweet-spot center along the sweep (0..1)
-  RL_SWEET_WIDTH    : 0.14,   // half-width of the PERFECT window (0..1 of sweep)
-  RL_TOLERANCE      : 0.30,   // half-width of the "within tolerance" window
-  RL_PERFECT_CHAIN  : 0.085,  // s seat delay on a PERFECT hit (fast flow)
-  RL_SEAT_DELAY     : 0.28,   // s seat delay on a tolerance hit (slower)
-  RL_JAM_PENALTY    : 0.55,   // s lost on a MISS before you may retry the chamber
-  RL_OPEN_TIME      : 0.22,   // s to swing the cylinder out
-  RL_CLOSE_TIME     : 0.18,   // s to snap it shut
+  RL_OPEN_TIME      : 0.28,   // seconds from closed to fully open
+  RL_CLOSE_TIME     : 0.24,   // time to commit a partial or complete reload
+  RL_STEP_TIME      : 0.085,  // mechanical dwell between successful commands
+  RL_ERROR_TIME     : 0.24,   // correct the current operation, never lose seated rounds
+  RL_SEAT_TIME      : 0.18,   // final gesture before incrementing ammunition
+  RL_GESTURE_TIME   : 0.18,
+  RL_DRUM_SPEED     : 15.0,
+  RL_MOBILE_SPEED  : 1.35,    // mobile mapping: slow walk, no sprint
+  DRY_FIRE_COOLDOWN : 0.22,
+  MUZZLE_TIME      : 0.055,
   /* --- blood / world --- */
   BLOOD_MAX         : 512,    // max persistent decals (ring buffer)
   BLOOD_PER_HIT_DUMMY : 14,   // splatter count on a dummy/Traje hit

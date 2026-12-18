@@ -4,11 +4,11 @@
 
 **FPS web noir.** Estética de novela negra: carbón, luces recortadas y contraste selectivo, un revólver de seis balas, la recarga como mecánica central y la sangre como el único color que existe.
 
-Un peso pesado en un duelo a muerte dentro de un hotel noir. Un solo revólver, seis recámaras. No eres un dios imparable: dos o tres tiros te matan. Ganas leyendo la pelea y dominando el ritmo de la recarga, no spameando el gatillo. La sangre es el único color del mundo, y se queda: pintas el escenario de rojo con la violencia.
+Un peso pesado en un duelo a muerte dentro de un hotel noir. Un solo revólver, seis recámaras. No eres un dios imparable: dos o tres tiros te matan. Ganas leyendo la pelea y dominando la manipulación del tambor, no spameando el gatillo. La sangre es el único color del mundo, y se queda: pintas el escenario de rojo con la violencia.
 
 ## Estado
 
-Vertical slice en desarrollo activo. La primera fase del rediseño cambia la luz, el espacio y el arma; el combate y la recarga rítmica siguen siendo los del prototipo. Ver [fases y criterios de revisión](docs/REDESIGN_PHASES.md).
+Vertical slice en desarrollo activo. La primera fase rediseña luz, espacio y arma; la segunda introduce la recarga manual, animada y sonora. Ver [fases y criterios de revisión](docs/REDESIGN_PHASES.md).
 
 ## Cómo jugar
 
@@ -17,13 +17,14 @@ Vertical slice en desarrollo activo. La primera fase del rediseño cambia la luz
 | Moverse | `W` `A` `S` `D` |
 | Mirar | Ratón |
 | Disparar | Clic izquierdo |
-| Recargar (en el ritmo, bala por bala) | `R` |
-| Abortar la recarga y disparar lo cargado | Clic derecho |
+| Abrir o cerrar el tambor | `R` |
+| Manipular una bala | `D` → `S` → `W` (modo quieto) |
+| Cerrar antes de terminar | Clic derecho o `R` |
 | Correr | `Shift` |
 | Saltar | `Espacio` |
 | Reiniciar el encuentro | `Enter` |
 
-La recarga es el corazón del juego: es activa, manual y bala por bala. Clavas el ritmo y la recarga fluye rápida; titubeas y se traba, quedando vendido ante El Traje. Puedes abortarla en cualquier momento para disparar lo que ya hayas cargado.
+La recarga es una secuencia de tres comandos por bala: alinear, tomar, cargar. En el modo por defecto el personaje se planta en el sitio; la variante con flechas del menú permite caminar despacio con WASD. Un error obliga a corregir el paso, sin perder balas ya asentadas. Cierra incluso después de llenar las seis: disparar no funciona hasta que termine el cierre. La sombra reduce las pistas visuales, nunca cambia la secuencia; puedes activar la ayuda de contraste en el menú. Los sonidos procedurales confirman cada operación.
 
 ## Cómo correr
 
@@ -36,7 +37,7 @@ La fuente vive en módulos ES bajo `src/` y `shaders/`; `index.html` se **genera
 ```bash
 npm install        # dev-deps: esbuild (+ Playwright ya está bajo .capture/)
 npm run build      # empaqueta src/main.js + shaders -> index.html autocontenido
-npm test           # tests unitarios (node:test): FSM de recarga + rayBox/hitscan + iluminación
+npm test           # tests unitarios (node:test): FSM de recarga, rayBox/hitscan e iluminación
 npm run capture    # harness visual: renderiza en Edge+WebGPU y escribe PNGs a shots/
 ```
 
