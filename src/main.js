@@ -13,16 +13,19 @@
    ========================================================================= */
 
 import { T, ART } from "./config/constants.js";
+import { DEFAULT_RELOAD_MODE, applyLookDelta, movementSpeed, shouldClearMovementOnReload } from "./game/controls.js";
+import { PARTICLE, impactProfile, particleGravity, particleFade } from "./game/impact.js";
+import { createAttackCue, advanceAttackCue, cancelAttackCue, hitReaction, actorPose, EMPTY_REACTION, weaponImpulse } from "./game/feel.js";
 import { V3, vcross, vnorm, vsub, m4id, m4mul, m4persp, m4ortho, m4look } from "./renderer/math.js";
 import { rayBox } from "./game/rayBox.js";
-import { sampleLight, createLightRig, isLightEnabled, setLightEnabled } from "./game/light.js";
+import { sampleLight, createLightRig, isLightEnabled, setLightEnabled, enabledLightMask } from "./game/light.js";
 import { createPerception, resetPerception, observe, hear, knowsReload } from "./game/perception.js";
 import { findRoute, clearSegment } from "./game/navigation.js";
 import { createStory, dispatchStory, tickStory, resetStory, storyCheckpoint } from "./game/story.js";
 import { CHAPTER } from "./scene/chapter01.js";
 import { createMetrics, recordGunMetric, recordFrameMetric, metricsSnapshot } from "./game/metrics.js";
 import { normalizePreferences, motionScale, flashScale } from "./game/preferences.js";
-import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight, RECEPTION_SWITCH } from "./scene/hotel.js";
+import { HOTEL, COVER_SPOTS, ROOM_BOXES, crateHeight, LIGHT_SWITCHES, SERVICE_SCREEN } from "./scene/hotel.js";
 import {
   createGun, resetGun, isWeaponReady, fireRound, RELOAD_STEPS, RELOAD_BINDINGS, reloadPose,
   startReload as rlStartReload, cancelReload as rlCancelReload,
@@ -47,6 +50,7 @@ const xhEl=document.getElementById("xh");
 const rlEl=document.getElementById("rl");
 const rlKeys=Array.from(rlEl.querySelectorAll("kbd"));
 const rlCaption=document.getElementById("rlcaption");
+const lookLockedEl=document.getElementById("look-locked");
 const reloadModeEl=document.getElementById("reload-mode");
 const bindingLabel=document.querySelector(".binding");
 const reloadHelpEl=document.getElementById("reload-help");
@@ -198,6 +202,18 @@ for(const [x,z,ty] of COVER_SPOTS){
     box(x-.35,h,z-.10,x+.45,h+.75,z+.55,2,true,true);
     // broad wood straps, not a wireframe
     for(const dx of [-.48,.48])box(x+dx-.045,.07,z-.67,x+dx+.045,h-.05,z-.646,8,false,true);
+  } else if(ty==="screen"){
+    // Tall luggage cabinet breaks the long sightline; two open lanes flank it.
+    const {halfWidth:w,halfDepth:d,height:h}=SERVICE_SCREEN;
+    box(x-w,0,z-d,x+w,h,z+d,2,true,true);
+    box(x-w-.045,h-.08,z-d-.045,x+w+.045,h+.04,z+d+.045,8,false,true);
+    for(const face of [-1,1]){
+      const p=z+face*d;
+      const lo=Math.min(p,p+face*.025),hi=Math.max(p,p+face*.025);
+      for(const dx of [-.55,0,.55])box(x+dx-.026,.12,lo,x+dx+.026,h-.14,hi,8,false,true);
+      // Metal plates have real material-specific hitscan surfaces.
+      box(x-.16,1.08,lo,x+.16,1.34,hi,9,true,true);
+    }
   } else {
     box(x-1,0,z-.15,x+1,1.25,z+.15,8,true,true);
     box(x-.95,0,z-.12,x-.75,.5,z+.4,8,true,true);
@@ -265,13 +281,15 @@ for(let li=0;li<ART.LIGHTS.length;li++){
   if(li===ART.HERO_LIGHT_IDX)continue;
   const [lx,ly,lz]=ART.LIGHTS[li];
   box(lx-.36,ly+.045,lz-.32,lx+.36,ly+.17,lz+.32,9,false,false);
-  box(lx-.25,ly-.04,lz-.22,lx+.25,ly+.05,lz+.22,li===ART.SWITCH_LIGHT_IDX?20:6,false,false);
+  box(lx-.25,ly-.04,lz-.22,lx+.25,ly+.05,lz+.22,LIGHT_SWITCHES.some(sw=>sw.lightIndex===li)?20+li:6,false,false);
   box(lx-.035,ly+.17,lz-.035,lx+.035,HT,lz+.035,9,false,false);
 }
-// Physical switch on the reception wall; the tiny face follows the lamp circuit.
-const sw=RECEPTION_SWITCH;
-box(sw.x,sw.y-.14,sw.z-.09,AW,sw.y+.14,sw.z+.09,8,false,false);
-box(sw.x-.025,sw.y-.04,sw.z-.025,sw.x,sw.y+.04,sw.z+.025,20,false,false);
+// Each switch's visible face is driven by its corresponding circuit bit.
+for(const sw of LIGHT_SWITCHES){
+  const wallX=Math.sign(sw.x)*AW,faceX=sw.x-Math.sign(sw.x)*.025;
+  box(Math.min(sw.x,wallX),sw.y-.14,sw.z-.09,Math.max(sw.x,wallX),sw.y+.14,sw.z+.09,8,false,false);
+  box(Math.min(faceX,sw.x),sw.y-.04,sw.z-.025,Math.max(faceX,sw.x),sw.y+.04,sw.z+.025,20+sw.lightIndex,false,false);
+}
 /* ---- the DUMMY: hatted noir silhouette placeholder for "El Traje" ---- */
 function makeDummy(x,z){
   const y0=0;
@@ -421,12 +439,14 @@ const trajeArr=new Float32Array(trajeLocal.length);   // dynamic VB mirror
 const TRAJE_HALF_X=0.48, TRAJE_HALF_Z=0.24, TRAJE_TOP=2.86;
 // per-frame visual pose state (visual ONLY — never touches FSM/peek/aggro TIMING):
 //   crouch 0..1 (ducked behind cover), armT 0..1 (gun arm extended), flashT 0..1 (muzzle star)
-const trajePose={crouch:0, armT:0, flashT:0};
+const trajePose={crouch:0, armT:0, flashT:0,x:0,z:0,drop:0,hitDrop:0,fireKick:0};
+function trajeDrop(){return trajePose.crouch*.42+trajePose.hitDrop;}
 // bake local verts + current world offset (tx,tz) into trajeArr (no alloc). Applies
 // the visual pose: a crouch lowers the whole figure; the arm verts swing out by armT;
 // the flash-star verts collapse to a point unless flashT>0.
 function writeTrajeArr(tx,tz){
-  const crouchDrop=trajePose.crouch*0.42;   // how far the duck lowers the mesh (world units)
+  const crouchDrop=trajeDrop();
+  trajePose.x=tx;trajePose.z=tz;trajePose.drop=crouchDrop;
   const armT=trajePose.armT, flashT=trajePose.flashT*flashScale(preferences);
   for(let i=0;i<TRAJE_V;i++){
     const o=i*7, s=trajeLocal;
@@ -435,7 +455,8 @@ function writeTrajeArr(tx,tz){
     // ARM: tuck in toward the body (-x, +z) when not extended (armT->0 hides it inside).
     if(vend>=ARM_START && vend<ARM_END){
       lx = lx - (1.0-armT)*0.30;             // slides back into the torso when tucked
-      lz = lz + (1.0-armT)*0.22;
+      lz = lz + (1.0-armT)*0.22+trajePose.fireKick*.12;
+      ly += trajePose.fireKick*.06-(1-armT)*.10;
     }
     // FLASH star: collapse toward its center (invisible) unless firing this frame.
     if(vend>=FLASH_START && vend<FLASH_END){
@@ -473,6 +494,7 @@ const traje={
   exposure:1,            // SHADOW=STEALTH: litLevel at HIS chest (0=he's hidden in shadow, 1=lit/readable)
   acquired:false,
   perception:createPerception(), ammo:T.AI_MAGAZINE,
+  attackCue:createAttackCue(), reaction:EMPTY_REACTION,
   route:[], routeIdx:0, stepDistance:0, sightT:0, reloadChime:0,
   muzzle:0,              // >0 for 1-2 frames after HE fires -> drives the white flash star (visual)
 };
@@ -502,9 +524,9 @@ const playerLight=new Float32Array(4);
 function litLevel(wx,wy,wz,ignoreActor=false,out=null){
   let actor=null;
   if(traje.alive&&!ignoreActor){
-    const h=(TRAJE_TOP-trajePose.crouch*.42)*.5;
-    actorShadowBox[0]=traje.x+trajeLeanOffset();
-    actorShadowBox[1]=h; actorShadowBox[2]=traje.z;
+    const h=(TRAJE_TOP-trajePose.drop)*.5;
+    actorShadowBox[0]=trajePose.x;
+    actorShadowBox[1]=h; actorShadowBox[2]=trajePose.z;
     actorShadowBox[3]=.34;actorShadowBox[4]=h;actorShadowBox[5]=.34;
     actor=actorShadowBox;
   }
@@ -533,8 +555,8 @@ function accuracyMultForExposure(exp){
 // positions only; actual player coordinates are reserved for sensory queries.
 const _tLOSo=V3(), _tLOSd=V3();
 const TRAJE_EYE_Y=1.55;
-function trajeHasLOSAt(tx,ty,tz,leanOffX,eyeY){
-  const ex=traje.x+leanOffX, ez=traje.z;
+function trajeHasLOSAt(tx,ty,tz,leanOffX,eyeY,offsetZ=0){
+  const ex=traje.x+leanOffX, ez=traje.z+offsetZ;
   const dx=tx-ex, dy=ty-eyeY, dz=tz-ez;
   const dist=Math.hypot(dx,dy,dz);
   if(dist<.001)return true;
@@ -547,8 +569,14 @@ function trajeHasLOSAt(tx,ty,tz,leanOffX,eyeY){
   }
   return true;
 }
+function reactionPose(leanOffX){
+  const x=traje.x+leanOffX,z=traje.z;
+  return actorPose(x,z,trajePose.crouch,traje.reaction,traje.flinch,
+    (px,pz)=>clearSegment(x,z,px,pz,enemyWalkable));
+}
 function trajeHasLOS(leanOffX){
-  return trajeHasLOSAt(...player.pos,leanOffX,TRAJE_EYE_Y-trajePose.crouch*.42);
+  const pose=reactionPose(leanOffX);
+  return trajeHasLOSAt(...player.pos,pose.x-traje.x,TRAJE_EYE_Y-pose.drop,pose.z-traje.z);
 }
 function hearPlayer(type){
   if(!traje.alive||player.dead)return;
@@ -603,11 +631,13 @@ function trajeFire(){
   // x STEALTH_ACCURACY_MIN, never 0). Stepping into light to shoot is a real risk.
   acc*=accuracyMultForExposure(player.exposure);
   // muzzle spark at the leaned-out chest so the shot reads
-  const mx=traje.x+trajeLeanOffset(), my=TRAJE_EYE_Y, mz=traje.z;
+  const pose=reactionPose(trajeLeanOffset());
+  const mx=pose.x,my=TRAJE_EYE_Y-pose.drop,mz=pose.z;
   for(let i=0;i<4;i++){
     addSpark(mx,my,mz,(Math.random()*2-1)*2.5,Math.random()*2+1,(Math.random()*2-1)*2.5,0.12+Math.random()*0.1);
   }
   traje.ammo--;
+  trajePose.fireKick=1;
   traje.muzzle=T.MUZZLE_TIME;
   const sx=mx-player.pos[0],sz=mz-player.pos[2];
   const distance=Math.hypot(sx,sz);
@@ -623,11 +653,13 @@ function updateTraje(dt){
     traje.lean=Math.max(0,traje.lean-dt*4);
     traje.muzzle=0; trajePose.flashT=0;
     trajePose.armT=Math.max(0,trajePose.armT-dt*4);
-    trajePose.crouch=Math.min(1,trajePose.crouch+dt*3);   // crumples down
-    writeTrajeArr(traje.x, traje.z);
+    trajePose.crouch=Math.min(1,trajePose.crouch+dt*3);   // crumples in place
+    trajePose.hitDrop=Math.max(0,trajePose.hitDrop-dt*.4);
+    trajePose.fireKick=0;
+    writeTrajeArr(trajePose.x,trajePose.z);
     return;
   }
-  if(player.dead){traje.muzzle=0;trajePose.flashT=0;writeTrajeArr(traje.x+trajeLeanOffset(),traje.z);return;}
+  if(player.dead){traje.muzzle=0;trajePose.flashT=0;writeTrajeArr(trajePose.x,trajePose.z);return;}
   if(traje.flinch>0)traje.flinch=Math.max(0,traje.flinch-dt/T.TRAJE_FLINCH_TIME);
   traje.exposure=exposureAt(traje.x+trajeLeanOffset(),TRAJE_EYE_Y-trajePose.crouch*.42,traje.z,true);
   traje.fireTimer=Math.max(0,traje.fireTimer-dt);
@@ -643,6 +675,9 @@ function updateTraje(dt){
     updateEnemyReload();
   }
 
+  updateTrajePose(dt);
+}
+function updateTrajePose(dt){
   // ---- VISUAL POSE (reads the FSM; NEVER changes timing). The figure DUCKS behind
   // cover when hidden/stalking/repositioning, RISES + raises the gun arm as he leans
   // out to peek, and the muzzle star flashes the frame he fires. crouch/armT are
@@ -656,23 +691,26 @@ function updateTraje(dt){
   else                          crouchTarget = 0.85;                                // reposition: mostly low, moving
   trajePose.crouch += (crouchTarget - trajePose.crouch)*Math.min(1, dt*9);
   // the gun arm follows the lean (comes up as he exposes), snaps fuller while firing.
-  const armTarget = Math.max(traje.lean, traje.muzzle>0?1:0);
+  if(traje.state!=="peek")cancelAttackCue(traje.attackCue);
+  const cue=traje.attackCue;
+  let armTarget=traje.lean*.42;
+  if(cue.active)armTarget=.72+.28*Math.min(1,cue.elapsed/T.AI_WINDUP_TIME);
+  if(traje.muzzle>0)armTarget=1;
+  trajePose.fireKick=Math.max(0,trajePose.fireKick-dt*5);
   trajePose.armT += (armTarget - trajePose.armT)*Math.min(1, dt*14);
   // flash star: hard on for the muzzle window, else off (no smoothing -> 1-2 frames).
   trajePose.flashT = traje.muzzle>0 ? 1 : 0;
 
-  // bake the Traje mesh at its current world pos + lateral lean, update collider.
-  // A hit-flinch shoves the silhouette back (down-alley, away from the player) and
-  // jitters it laterally so a landed shot reads instantly as a stagger.
-  const leanOff=trajeLeanOffset();
-  const fl=traje.flinch;
-  const flinchZ=(traje.z>traje.perception.lastZ?1:-1)*fl*0.28;
-  const flinchX=Math.sin(fl*40)*fl*0.07;
-  writeTrajeArr(traje.x+leanOff+flinchX, traje.z+flinchZ);
-  updateTrajeCollider(leanOff);
+  // A shared bounded presentation pose avoids the old mismatch where a
+  // flinching enemy's blood and collider remained in his unleaned position.
+  const pose=reactionPose(trajeLeanOffset());
+  trajePose.hitDrop=pose.drop-trajePose.crouch*.42;
+  writeTrajeArr(pose.x,pose.z);
+  updateTrajeCollider();
 }
 function enterStalk(){
   traje.state="stalk";traje.stateT=0;traje.lean=0;
+  cancelAttackCue(traje.attackCue);
   traje.cooldown=T.AI_PEEK_COOLDOWN*(traje.aggressive?T.AI_AGGRO_PEEK_MULT:1);
 }
 function updateStalk(dt){
@@ -690,8 +728,9 @@ function updatePeek(dt){
   traje.lean=traje.peekTimer>0?Math.min(1,traje.stateT/T.AI_PEEK_LEAN):Math.max(0,traje.lean-dt*6);
   traje.canSee=trajeHasLOS(trajeLeanOffset());
   const react=T.AI_REACTION*(traje.aggressive?T.AI_AGGRO_REACT_MULT:1);
-  if(traje.ammo>0&&traje.lean>.6&&traje.canSee&&traje.acquired&&traje.sightT>=react&&
-      traje.stateT>=T.AI_PEEK_LEAN+react&&traje.fireTimer<=0){
+  const eligible=traje.ammo>0&&traje.peekTimer>0&&traje.lean>.6&&traje.canSee&&
+    traje.acquired&&traje.sightT>=react&&traje.stateT>=T.AI_PEEK_LEAN+react&&traje.fireTimer<=0;
+  if(advanceAttackCue(traje.attackCue,dt,eligible,T.AI_WINDUP_TIME)==="fire"){
     trajeFire();traje.fireTimer=T.AI_FIRE_COOLDOWN;
     if(traje.ammo===0)traje.peekTimer=0;
   }
@@ -747,9 +786,9 @@ function enterReposition(index=pickCover(traje.coverIdx)){
 // collider tracks the VISIBLE pose: the crouch lowers the mesh, so the hittable top
 // drops by the same crouchDrop writeTrajeArr applies — a shot at his ducked
 // silhouette registers, and you can't tag the air above a crouched figure.
-function updateTrajeCollider(leanOff){
-  const cx=traje.x+leanOff, cz=traje.z;
-  const crouchDrop=trajePose.crouch*0.42;
+function updateTrajeCollider(){
+  const cx=trajePose.x,cz=trajePose.z;
+  const crouchDrop=trajePose.drop;
   trajeCol.min[0]=cx-TRAJE_HALF_X; trajeCol.min[1]=0;                   trajeCol.min[2]=cz-TRAJE_HALF_Z;
   trajeCol.max[0]=cx+TRAJE_HALF_X; trajeCol.max[1]=TRAJE_TOP-crouchDrop; trajeCol.max[2]=cz+TRAJE_HALF_Z;
 }
@@ -763,11 +802,12 @@ function resetTraje(){
   resetPerception(traje.perception);
   traje.ammo=T.AI_MAGAZINE;traje.acquired=false;traje.sightT=0;
   traje.flinch=0;traje.stepDistance=0;traje.reloadChime=0;
+  traje.reaction=EMPTY_REACTION;cancelAttackCue(traje.attackCue);
   enterReposition(initialCover);
   traje.muzzle=0;
-  trajePose.crouch=0.85; trajePose.armT=0; trajePose.flashT=0;
+  trajePose.crouch=0.85; trajePose.armT=0; trajePose.flashT=0; trajePose.hitDrop=0;trajePose.fireKick=0;
   writeTrajeArr(traje.x, traje.z);
-  updateTrajeCollider(0);
+  updateTrajeCollider();
 }
 
 /* ===========================================================================
@@ -904,6 +944,7 @@ function buildPipelines(){
       {shaderLocation:0,offset:0,format:"float32x3"},  // center
       {shaderLocation:1,offset:12,format:"float32"},   // size
       {shaderLocation:2,offset:16,format:"float32"},   // life
+      {shaderLocation:3,offset:20,format:"float32"},   // particle material kind
     ]}]},
     fragment:{module:sparkMod,entryPoint:"fs",targets:[{format:SCENE_FMT,blend:addBlend}]},
     primitive:{topology:"triangle-list",cullMode:"none"},
@@ -976,8 +1017,8 @@ function addBlood(x,y,z,nx,ny,nz,size,seed){
    Every frame while he's alive they are re-baked to world coords at his CURRENT
    leaned/crouched position (bakeAttachedBlood) and drawn with the blood shader, so
    a splatter that lands on him MOVES WITH HIM instead of floating where he was.
-   On death they are committed once into the static world ring so the kill pool
-   stays on the ground. Zero per-frame allocation (preallocated typed arrays). */
+   After death they follow the crumpling corpse; floor pool is separate.
+   Zero per-frame allocation (preallocated typed arrays). */
 const ATTACH_MAX=72;
 const attachLocal=new Float32Array(ATTACH_MAX*BLOOD_STRIDE); // lx,ly,lz,size,seed,lnx,lny,lnz
 const attachArr=new Float32Array(ATTACH_MAX*BLOOD_STRIDE);   // world-baked mirror (drawn)
@@ -986,9 +1027,9 @@ let attachCount=0, attachHead=0;
 // local by subtracting his current (un-crouched) world x/z so re-baking is exact.
 function addAttachedBlood(wx,wy,wz,nx,ny,nz,size,seed){
   const i=attachHead*BLOOD_STRIDE;
-  attachLocal[i]  =wx-traje.x;           // local x (feet origin)
-  attachLocal[i+1]=wy + trajePose.crouch*0.42;  // undo the crouch drop so it re-applies on bake
-  attachLocal[i+2]=wz-traje.z;           // local z
+  attachLocal[i]  =wx-trajePose.x;           // local x (feet origin)
+  attachLocal[i+1]=wy + trajePose.drop;  // undo the crouch drop so it re-applies on bake
+  attachLocal[i+2]=wz-trajePose.z;           // local z
   attachLocal[i+3]=size;attachLocal[i+4]=seed;
   attachLocal[i+5]=nx;attachLocal[i+6]=ny;attachLocal[i+7]=nz;
   attachHead=(attachHead+1)%ATTACH_MAX;
@@ -997,12 +1038,12 @@ function addAttachedBlood(wx,wy,wz,nx,ny,nz,size,seed){
 // re-bake all attached decals to world at the figure's CURRENT pose. Called each
 // frame before the draw. No allocation.
 function bakeAttachedBlood(){
-  const crouchDrop=trajePose.crouch*0.42;
+  const crouchDrop=trajePose.drop;
   for(let k=0;k<attachCount;k++){
     const i=k*BLOOD_STRIDE;
-    attachArr[i]  =attachLocal[i]  +traje.x;
+    attachArr[i]  =attachLocal[i]  +trajePose.x;
     attachArr[i+1]=attachLocal[i+1]-crouchDrop;
-    attachArr[i+2]=attachLocal[i+2]+traje.z;
+    attachArr[i+2]=attachLocal[i+2]+trajePose.z;
     attachArr[i+3]=attachLocal[i+3];attachArr[i+4]=attachLocal[i+4];
     attachArr[i+5]=attachLocal[i+5];attachArr[i+6]=attachLocal[i+6];attachArr[i+7]=attachLocal[i+7];
   }
@@ -1011,31 +1052,25 @@ function bakeAttachedBlood(){
 function spawnFleshBloodAttached(x,y,z,nx,ny,nz,size,seed){
   addAttachedBlood(x,y,z,nx,ny,nz,size,seed);
 }
-// on death, freeze the attached decals into the static world ring so they persist.
-function commitAttachedBloodToWorld(){
-  const crouchDrop=trajePose.crouch*0.42;
-  for(let k=0;k<attachCount;k++){
-    const i=k*BLOOD_STRIDE;
-    addBlood(attachLocal[i]+traje.x, attachLocal[i+1]-crouchDrop, attachLocal[i+2]+traje.z,
-             attachLocal[i+5],attachLocal[i+6],attachLocal[i+7], attachLocal[i+3], attachLocal[i+4]);
-  }
-  attachCount=0; attachHead=0;
-}
+// The corpse retains its attached decals until reset. Floor stains are
+// persistent world geometry, so neither the collapse nor lean produces floating blood.
 
-const SPARK_STRIDE=5;   // center(3) size(1) life(1)  + (velocity stored in parallel arrays)
+const SPARK_STRIDE=6;   // center(3) size(1) fade(1) kind(1)  + (velocity stored in parallel arrays)
 const sparkArr=new Float32Array(T.SPARK_MAX*SPARK_STRIDE);
 const sparkVel=new Float32Array(T.SPARK_MAX*3);
 const sparkLife=new Float32Array(T.SPARK_MAX);
+const sparkDuration=new Float32Array(T.SPARK_MAX);
 let sparkActive=0;
 
-function addSpark(x,y,z,vx,vy,vz,life){
+function addSpark(x,y,z,vx,vy,vz,life,kind=PARTICLE.spark,size=.025){
   if(sparkActive>=T.SPARK_MAX)return;
   const k=sparkActive++;
   const i=k*SPARK_STRIDE;
   sparkArr[i]=x;sparkArr[i+1]=y;sparkArr[i+2]=z;
-  sparkArr[i+3]=0.05+Math.random()*0.04;sparkArr[i+4]=life;
+  sparkArr[i+3]=size*(.75+Math.random()*.5);sparkArr[i+4]=1;
+  sparkArr[i+5]=kind;
   sparkVel[k*3]=vx;sparkVel[k*3+1]=vy;sparkVel[k*3+2]=vz;
-  sparkLife[k]=life;
+  sparkLife[k]=life;sparkDuration[k]=life;
 }
 function updateSparks(dt){
   let w=0;
@@ -1044,16 +1079,17 @@ function updateSparks(dt){
     if(L<=0)continue;
     sparkLife[k]=L;
     const si=k*3;
-    sparkVel[si+1]-=28*dt; // gravity on sparks
     const i=k*SPARK_STRIDE;
+    const kind=sparkArr[i+5];
+    sparkVel[si+1]-=particleGravity(kind)*dt;
     sparkArr[i]+=sparkVel[si]*dt;
     sparkArr[i+1]+=sparkVel[si+1]*dt;
     sparkArr[i+2]+=sparkVel[si+2]*dt;
-    sparkArr[i+4]=L;
+    sparkArr[i+4]=particleFade(L,sparkDuration[k])*flashScale(preferences);
     if(w!==k){ // compact
       sparkArr.copyWithin(w*SPARK_STRIDE, i, i+SPARK_STRIDE);
       sparkVel.copyWithin(w*3, si, si+3);
-      sparkLife[w]=L;
+      sparkLife[w]=L;sparkDuration[w]=sparkDuration[k];
     }
     w++;
   }
@@ -1224,7 +1260,7 @@ const player={
   bobPhase:0, bobBlend:0,
   recoilPitch:0, recoilYaw:0,  // additive camera kick that recovers
   weaponRise:0,                // gun model vertical offset that settles
-  weaponSwayX:0, weaponSwayY:0,
+  weaponSwayX:0, weaponSwayY:0, shotAge:Infinity, runBlend:0,
   landDip:0,
   hp:T.PLAYER_HP,
   dead:false,
@@ -1241,7 +1277,7 @@ const cam={
    sound, control lock and HUD updates. Rendering never changes ammunition.
    ------------------------------------------------------------------------ */
 const gun=createGun();
-let reloadMode="plant";
+let reloadMode=DEFAULT_RELOAD_MODE;
 let reloadHelp=false;
 let lastReloadCue="";
 function onGunEvent(event,detail){
@@ -1250,7 +1286,7 @@ function onGunEvent(event,detail){
   if(event==="fired")hearPlayer("shot");
   if(event==="dry")hearPlayer("dry");
   if(event==="started"||event==="stepAccepted"||event==="closing")hearPlayer("reload");
-  if(event==="started"||event==="closing"||event==="ready")clearKeys();
+  if(shouldClearMovementOnReload(reloadMode,event))clearKeys();
   if(event==="roundLoaded"||event==="started"||event==="closing"||event==="ready")syncCylHUD();
 }
 function toggleReload(){
@@ -1273,6 +1309,7 @@ function tryFire(){
   player.recoilPitch+=T.RECOIL_PITCH;
   player.recoilYaw+=(Math.random()*2-1)*T.RECOIL_YAW;
   player.weaponRise+=T.WEAPON_RISE;
+  player.shotAge=0;
   xhEl.classList.add("recoil");
   setTimeout(()=>xhEl.classList.remove("recoil"),90);
   syncCylHUD();
@@ -1289,6 +1326,7 @@ function syncCylHUD(){
 const RELOAD_GLYPHS={plant:["D","S","W"],mobile:["→","↓","↑"]};
 function updateReloadHUD(){
   const active=pointerLocked&&!player.dead&&!isWeaponReady(gun);
+  lookLockedEl.hidden=!active;
   rlEl.hidden=!active;
   xhEl.style.visibility=active?"hidden":"visible";
   if(!active){lastReloadCue="";return;}
@@ -1346,6 +1384,7 @@ function doHitscan(){
                0.10+Math.random()*0.14, Math.random());
     }
     // VISIBLE FEEDBACK: flinch/stagger so the player KNOWS the hit landed.
+    traje.reaction=hitReaction(hy,TRAJE_TOP-trajePose.drop,_rd[0],_rd[2]);
     traje.flinch=1;
     metrics.hits++;
     traje.hp-=1;
@@ -1355,7 +1394,7 @@ function doHitscan(){
   // ENVIRONMENT HIT (walls / cover / floor) -> MONOCHROME marks only (chroma≈0).
   // No red: the ink post-process preserves red-chroma pixels as blood, so world
   // impacts MUST be grayscale or they'd wrongly read as earned color.
-  spawnEnvImpact(hx,hy,hz,hnx,hny,hnz);
+  spawnEnvImpact(hx,hy,hz,hnx,hny,hnz,hit.mat);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1397,17 +1436,11 @@ function playerDeath(){
 // player killed El Traje: satisfying drop + a pool of blood, encounter won.
 function trajeDeath(hx,hy,hz){
   traje.alive=false; traje.deathT=0;
-  // freeze the blood stuck to him into the world so the kill stain persists on the floor
-  commitAttachedBloodToWorld();
-  // a burst of blood at the kill + a spreading pool at the feet
-  for(let i=0;i<40;i++){
-    const a=Math.random()*Math.PI*2, r=Math.random()*0.9;
-    addBlood(hx+Math.cos(a)*r, hy-Math.random()*1.2, hz+Math.sin(a)*r*0.4,
-             0,0,1, 0.12+Math.random()*0.2, Math.random());
-  }
+  cancelAttackCue(traje.attackCue);
+  // Persistent decals stay attached to the corpse; pool stays on the floor.
   for(let i=0;i<30;i++){
     const a=Math.random()*Math.PI*2, r=Math.random()*1.3;
-    addBlood(traje.x+Math.cos(a)*r, 0.01, traje.z+Math.sin(a)*r,
+    addBlood(trajePose.x+Math.cos(a)*r, 0.01, trajePose.z+Math.sin(a)*r,
              0,1,0, 0.22+Math.random()*0.3, Math.random());   // floor pool
   }
   for(let i=0;i<14;i++){
@@ -1472,13 +1505,19 @@ function spawnFleshImpactAttached(x,y,z,nx,ny,nz){
 }
 // ENVIRONMENT impact: NO red. Grayscale ink chips (persistent) + a monochrome
 // dust/chip puff of sparks. Chroma==0, so the ink post-process keeps it gray.
-function spawnEnvImpact(x,y,z,nx,ny,nz){
+function spawnEnvImpact(x,y,z,nx,ny,nz,mat){
   spawnDecals(x,y,z,nx,ny,nz,T.BLOOD_PER_HIT_WALL,0.35,0.05,0.06,false);
-  // a small core scuff (gray), seed negative => monochrome in the shader
   addBlood(x,y,z,nx,ny,nz,0.09+Math.random()*0.06,-(0.001+Math.random()));
-  for(let i=0;i<6;i++){
-    const sp=2+Math.random()*4;
-    addSpark(x,y,z, nx*sp+(Math.random()*2-1)*2, ny*sp+Math.random()*3+1, nz*sp+(Math.random()*2-1)*2, 0.18+Math.random()*0.15);
+  for(const recipe of impactProfile(mat)){
+    for(let i=0;i<recipe.count;i++){
+      const sp=recipe.speed*(.5+Math.random()*.9);
+      const scatter=recipe.speed*.55;
+      addSpark(x+nx*.035,y+ny*.035,z+nz*.035,
+        nx*sp+(Math.random()*2-1)*scatter,
+        ny*sp+Math.random()*scatter+.3,
+        nz*sp+(Math.random()*2-1)*scatter,
+        recipe.life*(.8+Math.random()*.3),recipe.kind,recipe.size);
+    }
   }
 }
 
@@ -1499,6 +1538,7 @@ reloadModeEl.addEventListener("change",()=>{
   if(isWeaponReady(gun))reloadMode=reloadModeEl.value;
   else reloadModeEl.value=reloadMode;
   bindingLabel.textContent=RELOAD_GLYPHS[reloadMode].join(" ");
+  document.getElementById("reload-move-hint").textContent=reloadMode==="mobile"?"caminar lento":"permanecer inmóvil";
 });
 reloadHelpEl.addEventListener("change",()=>{reloadHelp=reloadHelpEl.checked;});
 soundEnabledEl.addEventListener("change",()=>sound.setEnabled(soundEnabledEl.checked));
@@ -1513,11 +1553,7 @@ document.addEventListener("pointerlockchange",()=>{
 window.addEventListener("blur",clearKeys);
 document.addEventListener("mousemove",(e)=>{
   if(!pointerLocked||player.dead||story.completed)return;
-  player.yaw-=e.movementX*T.MOUSE_SENS*preferences.sensitivity;
-  player.pitch-=e.movementY*T.MOUSE_SENS*preferences.sensitivity;
-  const lim=Math.PI/2-0.05;
-  if(player.pitch>lim)player.pitch=lim;
-  if(player.pitch<-lim)player.pitch=-lim;
+  applyLookDelta(player,gun,e.movementX,e.movementY,preferences.sensitivity);
 });
 document.addEventListener("mousedown",(e)=>{
   if(!pointerLocked||player.dead||story.completed)return;
@@ -1549,14 +1585,14 @@ document.addEventListener("keydown",(e)=>{
 });
 document.addEventListener("keyup",(e)=>{keys[e.code]=false;});
 
-function nearSwitch(){
-  return Math.hypot(player.pos[0]-sw.x,player.pos[1]-sw.y,player.pos[2]-sw.z)<=sw.reach;
+function nearbySwitch(){
+  return LIGHT_SWITCHES.find(sw=>
+    Math.hypot(player.pos[0]-sw.x,player.pos[1]-sw.y,player.pos[2]-sw.z)<=sw.reach);
 }
-function toggleReceptionLight(){
-  if(!nearSwitch())return;
-  setLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX,!isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX));
+function toggleLight(sw){
+  setLightEnabled(activeLights,sw.lightIndex,!isLightEnabled(activeLights,sw.lightIndex));
   sound.cue("index");
-  dispatchStory(story,{type:"light_changed",target:"reception_lamp"});
+  dispatchStory(story,{type:"light_changed",target:sw.id});
 }
 function nearbyStoryObject(){
   return CHAPTER.objects.find(object=>
@@ -1565,7 +1601,8 @@ function nearbyStoryObject(){
     Math.hypot(player.pos[0]-object.x,player.pos[1]-object.y,player.pos[2]-object.z)<=object.reach);
 }
 function interact(){
-  if(nearSwitch()){toggleReceptionLight();return;}
+  const sw=nearbySwitch();
+  if(sw){toggleLight(sw);return;}
   const object=nearbyStoryObject();
   if(!object)return;
   if(dispatchStory(story,{type:"interacted",target:object.id}))sound.cue("index");
@@ -1601,11 +1638,11 @@ function resetEncounter(){
   resetStory(story);
   dispatchStory(story,{type:"entered",target:"hotel"});
   lastStoryBeat=null;endingEl.hidden=true;
-  setLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX,true);
+  for(const sw of LIGHT_SWITCHES)setLightEnabled(activeLights,sw.lightIndex,true);
   player.stepDistance=0;
   clearKeys();player.onGround=true;
   player.recoilPitch=0;player.recoilYaw=0;player.weaponRise=0;
-  player.weaponSwayX=0;player.weaponSwayY=0;player.landDip=0;
+  player.weaponSwayX=0;player.weaponSwayY=0;player.landDip=0;player.shotAge=Infinity;player.runBlend=0;
   player.bobBlend=0;player.bobPhase=0;
   lastReloadCue="";
   bloodCount=0;bloodHead=0;bloodDirty=true;sparkActive=0;
@@ -1637,7 +1674,7 @@ function updateMovement(dt){
   }
   const il=Math.hypot(ix,iz);
   const sprint=!manipulating&&(keys.ShiftLeft||keys.ShiftRight);
-  const maxV=manipulating?T.RL_MOBILE_SPEED:sprint?T.SPRINT_MAX:T.MOVE_MAX;
+  const maxV=movementSpeed(gun,reloadMode,sprint);
   if(il>0){ix/=il;iz/=il;}
 
   const accel=player.onGround?T.MOVE_ACCEL:T.AIR_ACCEL;
@@ -1645,9 +1682,6 @@ function updateMovement(dt){
   if(il>0){
     player.vel[0]+=ix*accel*dt;
     player.vel[2]+=iz*accel*dt;
-    // clamp horizontal speed
-    const hs=Math.hypot(player.vel[0],player.vel[2]);
-    if(hs>maxV){const s=maxV/hs;player.vel[0]*=s;player.vel[2]*=s;}
   } else if(player.onGround){
     // friction decel (heavy but not instant)
     const hs=Math.hypot(player.vel[0],player.vel[2]);
@@ -1657,6 +1691,9 @@ function updateMovement(dt){
       player.vel[0]*=s;player.vel[2]*=s;
     }
   }
+  // Always clamp, even after releasing sprint or beginning a reload in air.
+  const hs=Math.hypot(player.vel[0],player.vel[2]);
+  if(hs>maxV){const scale=maxV/hs;player.vel[0]*=scale;player.vel[2]*=scale;}
   // gravity
   player.vel[1]-=T.GRAVITY*dt;
 
@@ -1732,6 +1769,9 @@ function updateCamera(dt){
   // lateral sway — no doubled "pogo" bounce. Motion reads as shifting bodyweight
   // foot-to-foot, not as a Minecraft bob. bobBlend eases it in/out smoothly.
   const hs=Math.hypot(player.vel[0],player.vel[2]);
+  player.shotAge+=dt;
+  const runTarget=isWeaponReady(gun)?Math.max(0,Math.min(1,(hs-T.MOVE_MAX)/(T.SPRINT_MAX-T.MOVE_MAX))):0;
+  player.runBlend+=(runTarget-player.runBlend)*Math.min(1,dt*10);
   const moveAmt=Math.min(1,hs/T.MOVE_MAX);
   player.bobBlend+=(moveAmt-player.bobBlend)*Math.min(1,5*dt);   // slower ease = heavier
   if(player.onGround)player.bobPhase+=dt*T.BOB_FREQ*Math.PI*2*(0.7+moveAmt*0.5);
@@ -1829,15 +1869,14 @@ function render(dt){
   sceneData[36]=cam.eye[0];sceneData[37]=cam.eye[1];sceneData[38]=cam.eye[2];sceneData[39]=gun.muzzle>0?flashScale(preferences):0;
   // params.z = El Traje outline-shell normal push (world units). The world shader
   // ignores params.z for the body, so it only affects the figure's inverted-hull outline.
-  // params.w = reception lamp circuit (CPU perception and WGSL use the same switch).
+  // params.w = bit mask of enabled lamps (CPU and WGSL share the exact rig).
   sceneData[40]=timeAcc;sceneData[41]=asp;sceneData[42]=traje.muzzle>0?flashScale(preferences):0;
-  sceneData[43]=isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX)?1:0;
+  sceneData[43]=enabledLightMask(activeLights);
   // traje dynamic SDF: current leaned world x/z (feet y=0), top height, alive flag.
   // Lets the world-shader ray-march produce El Traje's REAL cast shadow on the floor.
-  const _leanOff=trajeLeanOffset();
-  sceneData[44]=traje.x+_leanOff;
-  sceneData[45]=traje.z;
-  sceneData[46]=traje.alive?TRAJE_TOP-trajePose.crouch*.42:0.0;
+  sceneData[44]=trajePose.x;
+  sceneData[45]=trajePose.z;
+  sceneData[46]=traje.alive?TRAJE_TOP-trajePose.drop:0.0;
   sceneData[47]=traje.alive?1.0:0.0;
   device.queue.writeBuffer(uboScene,0,sceneData);
   shadowData.set(lightVP,0);
@@ -1852,7 +1891,7 @@ function render(dt){
     bloodDirty=false;
   }
   // re-bake + upload the blood STUCK TO EL TRAJE at his current pose (moves with him)
-  if(attachCount>0 && traje.alive){
+  if(attachCount>0){
     bakeAttachedBlood();
     device.queue.writeBuffer(attachVB,0,attachArr,0,attachCount*BLOOD_STRIDE);
   }
@@ -1913,7 +1952,7 @@ function render(dt){
       pass.draw(6,bloodCount); dbg.drawCalls++;
     }
     // blood STUCK TO EL TRAJE (re-baked to his current pose each frame — moves with him)
-    if(attachCount>0 && traje.alive){
+    if(attachCount>0){
       pass.setPipeline(bloodPipe);
       pass.setBindGroup(0,worldBG);
       pass.setVertexBuffer(0,attachVB);
@@ -2031,15 +2070,17 @@ function updateGun(){
   const GS=0.44;                               // overall gun scale (mesh is ~1.6u long)
   // place: x right, y down, z forward (negative). Sits low-right, barrel down-alley.
   // py raised so the fat cylinder/drum (the hero detail) clears the bottom of frame.
-  const px= 0.18-open*.08 + player.weaponSwayX*0.5*motionScale(preferences);
-  const py= -0.16+open*.10 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
+  const kick=weaponImpulse(player.shotAge)*motionScale(preferences);
+  const run=player.runBlend;
+  const px= 0.18-open*.08+run*.035 + player.weaponSwayX*0.5*motionScale(preferences);
+  const py= -0.16+open*.10-run*.07 - player.weaponRise + Math.sin(player.bobPhase)*0.004*player.bobBlend
             - player.weaponSwayY*0.4*motionScale(preferences);
-  const pz= -0.49-open*.14 + player.weaponRise*0.3;
+  const pz= -0.49-open*.14 + player.weaponRise*0.3+kick*.055;
   // apply a little pitch from recoil to tilt the muzzle up
-  const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3*motionScale(preferences)-open*.24;
+  const tilt=player.recoilPitch*1.4 + player.weaponSwayY*0.3*motionScale(preferences)-open*.24+kick*.08+run*.10;
   const ct=Math.cos(-tilt),st=Math.sin(-tilt);
   // base yaw cant (barrel angled slightly left-across-frame) + reload swing-out.
-  const openYaw=open*0.68 + 0.12;        // 0.12 = canted ready pose
+  const openYaw=open*0.68 + 0.12+run*.15;        // 0.12 = canted ready pose
   const cy=Math.cos(openYaw), sy=Math.sin(openYaw);
   // compose scale * yaw(Y) * pitch(X) by hand into the 3x3 (column-major), no alloc.
   // pitch rows: Ry(tilt) about X. Then yaw about Y. Fold GS onto every axis.
@@ -2098,7 +2139,8 @@ function updateContextHUD(){
   const ready=pointerLocked&&!player.dead&&!story.completed&&isWeaponReady(gun);
   let label="";
   if(ready){
-    if(nearSwitch())label=isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX)?"APAGAR LÁMPARA":"ENCENDER LÁMPARA";
+    const sw=nearbySwitch();
+    if(sw)label=isLightEnabled(activeLights,sw.lightIndex)?"APAGAR LÁMPARA":"ENCENDER LÁMPARA";
     else label=nearbyStoryObject()?.label??"";
   }
   interactEl.hidden=!label;
@@ -2196,10 +2238,12 @@ window.__peek = function(){
     trajeLean:+traje.lean.toFixed(2), trajeCanSee:traje.canSee,
     // SHADOW=STEALTH live values (for console/test verification of the mechanic)
     playerExposure:+player.exposure.toFixed(3), trajeExposure:+traje.exposure.toFixed(3),
-    trajeAcquired:traje.acquired,trajeAmmo:traje.ammo,
+    trajeAcquired:traje.acquired,trajeAmmo:traje.ammo,trajeWindup:traje.attackCue.active,
+    trajeReaction:traje.reaction.kind,trajePoseX:trajePose.x,trajePoseZ:trajePose.z,
     trajeConfidence:traje.perception.confidence,trajeAggressive:traje.aggressive,
     trajeHasLast:traje.perception.hasLast,trajeLastX:traje.perception.lastX,trajeLastZ:traje.perception.lastZ,
-    receptionLight:isLightEnabled(activeLights,ART.SWITCH_LIGHT_IDX),
+    receptionLight:isLightEnabled(activeLights,1),serviceLight:isLightEnabled(activeLights,2),
+    lightMask:enabledLightMask(activeLights),
     storyObjective:story.objective,storyBeat:story.beat?.text??null,storyCompleted:story.completed,
     storyFlags:{...story.flags},
   };
@@ -2213,9 +2257,9 @@ window.__noir_dbg = {
     const tx=-2.0, tz=8.0;              // near the LIT (+x-facing) wall so the dark
     attachCount=0; attachHead=0;        // clear any staged attached blood for a clean read
     traje.x=tx; traje.z=tz; traje.lean=0; traje.flinch=0; traje.state="idle"; traje.stateT=0;
-    trajePose.crouch=0; trajePose.armT=0; trajePose.flashT=0; traje.muzzle=0;
+    trajePose.crouch=0; trajePose.armT=0; trajePose.flashT=0; traje.muzzle=0;trajePose.hitDrop=0;
     writeTrajeArr(tx, tz);              // re-bake the mesh at the clean pose
-    updateTrajeCollider(0);
+    updateTrajeCollider();
     // stand in FRONT of him (-z) slightly to his +x key side and look at his FACE so
     // the front-face marks (under-brim line, eye glints, lapel) read; close framing.
     player.pos[0]=tx+0.55; player.pos[1]=1.45; player.pos[2]=tz-dist;
@@ -2250,12 +2294,12 @@ window.__noir_dbg = {
     traje.leanDir=1;
     traje.state=fire?"peek":"stalk"; traje.lean=fire?0.9:0.0;
     traje.muzzle=fire?0.09:0;
-    trajePose.crouch=fire?0.10:1.0;
+    trajePose.crouch=fire?0.10:1.0;trajePose.hitDrop=0;
     trajePose.armT=fire?1.0:0.0;
     trajePose.flashT=fire?1:0;
     const leanOff=trajeLeanOffset();
     writeTrajeArr(traje.x+leanOff, traje.z);
-    updateTrajeCollider(leanOff);
+    updateTrajeCollider();
     // frame the figure close & slightly to his key side so the gun arm + muzzle star read
     player.pos[0]=traje.x+leanOff+1.3; player.pos[1]=1.72; player.pos[2]=traje.z-2.6;
     player.yaw=Math.PI-0.30; player.pitch=-0.02;
@@ -2279,11 +2323,13 @@ window.__noir_dbg = {
 // so a test can assert the blood tracked (delta ≈ the figure's shift).
 window.__bloodtest = function(){
   attachCount=0; attachHead=0;
-  traje.x=0; traje.z=10; traje.alive=true; trajePose.crouch=0;
+  traje.x=0; traje.z=10; traje.alive=true; trajePose.crouch=0;trajePose.hitDrop=0;
+  writeTrajeArr(0,10);updateTrajeCollider();
   addAttachedBlood(0.2, 1.3, 9.6, 0,0,-1, 0.2, 0.3);   // decal on his chest
   bakeAttachedBlood();
   const x0=attachArr[0];                 // baked world x at pos 0
   traje.x=5.0;                           // move him +5 in x
+  writeTrajeArr(5,10);updateTrajeCollider();
   bakeAttachedBlood();
   const x1=attachArr[0];                 // baked world x after the move
   attachCount=0; attachHead=0;
@@ -2296,8 +2342,8 @@ window.__bloodtest = function(){
 // matches the visible silhouette (hits land, near-misses don't).
 window.__hitboxtest = function(){
   attachCount=0; attachHead=0;
-  traje.x=0; traje.z=10; traje.alive=true; trajePose.crouch=0; traje.lean=0; traje.leanDir=0;
-  writeTrajeArr(0,10); updateTrajeCollider(0);
+  traje.x=0; traje.z=10; traje.alive=true; trajePose.crouch=0;trajePose.hitDrop=0; traje.lean=0; traje.leanDir=0;
+  writeTrajeArr(0,10); updateTrajeCollider();
   const px=0, py=1.4, pz=2;               // player eye in front of him
   function rayHitsTraje(tx,ty,tz){
     const o=[px,py,pz];
@@ -2326,8 +2372,8 @@ window.__probe = function(px,py,pz,yaw,pitch,tx,tz){
   player.pos[0]=px; player.pos[1]=py; player.pos[2]=pz;
   player.yaw=yaw; player.pitch=pitch;
   player.recoilPitch=0; player.recoilYaw=0;
-  traje.x=tx; traje.z=tz; traje.lean=0; traje.flinch=0;
-  writeTrajeArr(tx,tz); updateTrajeCollider(0);
+  traje.x=tx; traje.z=tz; traje.lean=0; traje.flinch=0;trajePose.hitDrop=0;
+  writeTrajeArr(tx,tz); updateTrajeCollider();
   updateCamera(0.016);
 };
 

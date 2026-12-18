@@ -29,6 +29,7 @@
     font:15px "Courier New",monospace;background:rgba(10,10,10,.76);}
   #rl kbd.done{opacity:.28;border-style:dashed;}
   #rl kbd.next{border:1px solid #fff;background:#ddd;color:#141414;text-shadow:none;}
+  #look-locked{display:block;font-size:10px;letter-spacing:.14em;margin-bottom:7px;color:#b8b8b8;}
   #rlcaption{display:block;margin-top:9px;font-size:11px;letter-spacing:.17em;}
   #interact{position:fixed;left:50%;top:56%;transform:translateX(-50%);font-size:11px;letter-spacing:.13em;color:#ddd;text-shadow:0 1px 4px #000;}
   #objective{position:fixed;top:22px;left:24px;max-width:45vw;font-size:11px;letter-spacing:.10em;color:#e0e0e0;text-shadow:0 1px 5px #000;}
@@ -103,7 +104,7 @@
 <canvas id="c"></canvas>
 <div id="hud">
   <div id="xh"></div>
-  <div id="rl" hidden><div class="sequence"><kbd>D</kbd><kbd>S</kbd><kbd>W</kbd></div><span id="rlcaption"></span></div>
+  <div id="rl" hidden><span id="look-locked" hidden>VISTA BLOQUEADA</span><div class="sequence"><kbd>→</kbd><kbd>↓</kbd><kbd>↑</kbd></div><span id="rlcaption"></span></div>
   <div id="cyl"></div>
   <div id="interact" hidden></div>
   <div id="objective" hidden></div>
@@ -121,13 +122,14 @@
   <p>Seis balas. La sangre es el único color — y se queda.<br>
      Pesado como el demonio. La recarga es el filo del cuchillo.<br><br>
      WASD · Ratón · Clic: disparar · R: abrir/cerrar<br>
-     Recarga <span class="binding">D S W</span> por bala · Clic der.: cerrar<br>
+     Recarga <span class="binding">→ ↓ ↑</span> por bala · Vista bloqueada<br>
+     Durante la recarga: <span id="reload-move-hint">caminar lento</span> · R: cerrar<br>
      E: interactuar · Enter: reiniciar · Esc: pausa</p>
   <div class="options">
     <label>Recarga
       <select id="reload-mode" aria-label="Modo de recarga">
-        <option value="plant">WASD · quieto</option>
-        <option value="mobile">Flechas · movimiento lento</option>
+        <option value="mobile" selected>Flechas · caminar lento</option>
+        <option value="plant">WASD · quieto (alternativa)</option>
       </select>
     </label>
     <label>Ayuda visible en oscuridad <input type="checkbox" id="reload-help"></label>

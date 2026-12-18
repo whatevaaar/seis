@@ -9,14 +9,15 @@ pero no se analiza dos veces con Sonar. Validar en GPU física.
 
 ## ADR-02 · Luz compartida con gameplay
 **Decisión:** datos de luces y proxies en una fuente de verdad, evaluados en
-CPU y WGSL. Interruptores cambian la contribución real, no un filtro de pantalla.
+CPU y WGSL. Interruptores cambian la contribución real, no un filtro de pantalla. La fase 6 usa una máscara de bits compartida con WGSL para dos circuitos independientes.
 **Tradeoff:** el espejo CPU es aproximado (proxies y marcha acotada); no modela
 todas las superficies, reflejos ni rebotes. La exposición no es invisibilidad.
 El fogonazo importa para percepción incluso con reducción visual de flashes.
 
 ## ADR-03 · Recarga determinista, parcial y manual
-**Decisión:** máquina de estados pura; patrón fijo D-S-W, asentamiento temporal,
-cierre explícito, error recuperable, WASD plantado o flechas móviles.
+**Decisión:** máquina de estados pura; patrón fijo → ↓ ↑ por defecto, asentamiento temporal,
+cierre explícito y error recuperable. WASD sigue locomoción lenta; input del
+ratón bloqueado en todas las fases. La alternativa WASD plantado sigue accesible.
 **Tradeoff:** reserva abstracta infinita y sin simulación de casquillos; foco
 en decisión y dominio motriz, no fidelidad mecánica literal. Balancear por
 playtest. Animación y audio observan estados y eventos, no cambian munición.

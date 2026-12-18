@@ -44,10 +44,13 @@ fn keyShadow(ro:vec3<f32>,rd:vec3<f32>,maxT:f32,includeActor:bool)->f32{
   return clamp(vis,0.0,1.0);
 }
 const LIGHTS=array<vec4<f32>,${ART.LIGHTS.length}>(${ART.LIGHTS.map(l=>`vec4<f32>(${l.map(v=>v.toFixed(4)).join(",")})`).join(",")});
+fn circuitOn(index:u32)->bool{
+  return (u32(S.params.w)&(1u<<index))!=0u;
+}
 fn rig(wp:vec3<f32>,N:vec3<f32>,V:vec3<f32>,incActor:bool)->vec3<f32>{
   var diffuse=0.0;var reach=0.0;var spec=0.0;
   for(var i=0;i<${ART.LIGHTS.length};i=i+1){
-    if(i==${ART.SWITCH_LIGHT_IDX} && S.params.w<.5){continue;}
+    if(!circuitOn(u32(i))){continue;}
     let l=LIGHTS[i];let delta=l.xyz-wp;let dist=length(delta);
     if(dist>=l.w){continue;}
     let u=dist/l.w;let L=delta/max(dist,1e-4);
@@ -64,7 +67,7 @@ fn rig(wp:vec3<f32>,N:vec3<f32>,V:vec3<f32>,incActor:bool)->vec3<f32>{
 }
 @fragment fn fs(i:VsOut)->@location(0) vec4<f32>{
   let p=i.wpos;let N=normalize(i.nrm);let V=normalize(S.camPos.xyz-p);let m=i.mat;
-  if(m>19.5){let shade=select(.045,.97,S.params.w>.5);return vec4<f32>(vec3<f32>(shade),1.0);}
+  if(m>19.5){let shade=select(.045,.97,circuitOn(u32(round(m-20.0))));return vec4<f32>(vec3<f32>(shade),1.0);}
   if((m>5.5 && m<6.5)||(m>6.5 && m<7.5)){return vec4<f32>(.97,.97,.97,1.0);}
   let figure=m>3.5 && m<5.5;
   let light=rig(p,N,V,!figure);

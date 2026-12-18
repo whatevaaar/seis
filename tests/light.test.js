@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sdBox, lightFalloff, traceLight, sampleLight, createLightRig, setLightEnabled, isLightEnabled } from "../src/game/light.js";
-import { ROOM_BOXES, SHADOW_BOXES } from "../src/scene/hotel.js";
+import { sdBox, lightFalloff, traceLight, sampleLight, createLightRig, setLightEnabled, isLightEnabled, enabledLightMask } from "../src/game/light.js";
+import { ROOM_BOXES, SHADOW_BOXES, LIGHT_SWITCHES, SERVICE_SCREEN, COVER_SPOTS } from "../src/scene/hotel.js";
 test("signed box distance is negative inside and positive outside", () => {
   assert.equal(sdBox(0,0,0,0,0,0,1,1,1), -1);
   assert.equal(sdBox(3,0,0,0,0,0,1,1,1), 2);
@@ -49,4 +49,27 @@ test("runtime light toggle removes exposure and restores authored intensity",()=
   assert.equal(setLightEnabled(rig,0,true,source),true);
   assert.equal(isLightEnabled(rig,0),true);
   assert.equal(sampleLight(0,1,0,null,null,rig,[]),initial);
+});
+
+test("two authored switches preserve independent bits and original lighting",()=>{
+  const rig=createLightRig();
+  const initial=enabledLightMask(rig);
+  const [a,b]=LIGHT_SWITCHES;
+  assert.equal(initial,31);
+  setLightEnabled(rig,a.lightIndex,false);
+  assert.equal(enabledLightMask(rig),initial-2**a.lightIndex);
+  assert.equal(isLightEnabled(rig,b.lightIndex),true);
+  setLightEnabled(rig,b.lightIndex,false);
+  assert.equal(enabledLightMask(rig),initial-2**a.lightIndex-2**b.lightIndex);
+  setLightEnabled(rig,a.lightIndex,true);
+  assert.equal(isLightEnabled(rig,b.lightIndex),false);
+  setLightEnabled(rig,b.lightIndex,true);
+  assert.equal(enabledLightMask(rig),initial);
+});
+test("service screen creates center shadow/cover with both flanks open",()=>{
+  const [x,z]=COVER_SPOTS.find(spot=>spot[2]==="screen");
+  assert.equal(traceLight(x,1.6,z-2,0,0,1,4),0);
+  for(const side of [-1,1]){
+    assert.ok(traceLight(x+side*(SERVICE_SCREEN.halfWidth+.8),1.6,z-2,0,0,1,4)>.9);
+  }
 });

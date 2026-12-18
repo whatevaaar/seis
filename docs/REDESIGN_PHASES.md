@@ -106,3 +106,15 @@ y fidelidad visual. No crear otro capítulo hasta validar el primero.
 No introducir un motor nuevo sin medir primero el coste y los límites reales
 del pipeline WebGPU actual. Cada fase debe conservar los tests, regenerar
 index.html y probarse en el navegador.
+
+## Fase 6 — game feel del duelo
+
+Ver [plan y criterios de aceptación](PHASE_6.md). La recarga con flechas es
+ahora la opción principal: WASD lento y vista bloqueada hasta cerrar. El Traje
+anticipa el disparo, reacciona a los impactos con una pose compartida y mantiene
+sus manchas adheridas. Perfiles de impacto monocromos por material, gabinete
+de cobertura alta y dos circuitos de luz independientes.
+
+**Pendiente de playtest:** duración del gesto enemigo, velocidad de recarga
+en movimiento, lectura de materiales y masa del arma. El audio permanece en
+la versión anterior hasta incorporar samples elegidos por el autor.
