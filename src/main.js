@@ -75,7 +75,7 @@ function updateDebugOverlay(){
   _dbgLines[3] ="fwd dir   "+f(cam.fwd[0])+" "+f(cam.fwd[1])+" "+f(cam.fwd[2]);
   _dbgLines[4] ="sun dir   "+f(lightDir[0])+" "+f(lightDir[1])+" "+f(lightDir[2]);
   _dbgLines[5] ="draws     "+dbg.drawCalls+"   mainPass="+(dbg.mainPassRan?"YES":"NO");
-  _dbgLines[6] ="world v   "+dbg.worldVerts+"  (tris "+((dbg.worldVerts/3)|0)+")";
+  _dbgLines[6] ="world v   "+dbg.worldVerts+"  (tris "+Math.trunc(dbg.worldVerts / 3)+")";
   _dbgLines[7] ="blood/spk "+dbg.bloodInst+" / "+dbg.sparkInst+" inst";
   _dbgLines[8] ="canvas    "+dbg.cw+" x "+dbg.ch;
   _dbgLines[9] ="light     ambient="+ART.AMBIENT+"  reach="+f(playerLight[3],2);
@@ -1906,7 +1906,7 @@ function updateGun(){
   const lx=playerLight[0],ly=playerLight[1],lz=playerLight[2];
   gunData[32]=lx*cam.right[0]+ly*cam.right[1]+lz*cam.right[2];
   gunData[33]=lx*cam.up[0]+ly*cam.up[1]+lz*cam.up[2];
-  gunData[34]=-(lx*cam.fwd[0]+ly*cam.fwd[1]+lz*cam.fwd[2]);
+  gunData[34] = (lx*cam.fwd[0]+ly*cam.fwd[1]+lz*cam.fwd[2]) * -1;
   gunData[35]=playerLight[3];
   gunData[36]=timeAcc;gunData[37]=0;gunData[38]=0;
   gunData[39]=gun.muzzle>0?1:0;
