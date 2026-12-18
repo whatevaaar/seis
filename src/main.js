@@ -1432,7 +1432,7 @@ let pointerLocked=false;
 
 function clearKeys(){for(const key of Object.keys(keys))keys[key]=false;}
 startEl.querySelector(".go").addEventListener("click",async()=>{
-  sound.resume();
+  void sound.resume();
   const ok=await ensureBoot();
   if(!ok)return;
   try{await cvs.requestPointerLock();}catch(e){}

@@ -41,7 +41,7 @@ npm test           # tests unitarios (node:test): FSM de recarga, rayBox/hitscan
 npm run capture    # harness visual: renderiza en Edge+WebGPU y escribe PNGs a shots/
 ```
 
-El `index.html` construido **se versiona** para que cualquiera (y el harness) lo corra sin build; `src/` es la fuente de verdad. Tras cambiar código, corre `npm run build` y vuelve a commitear el `index.html` resultante.
+El `index.html` construido **se versiona** para que cualquiera (y el harness) lo corra sin build; `src/` es la fuente de verdad. Tras cambiar código, corre `npm run build` y vuelve a commitear el `index.html` resultante. Sonar analiza las fuentes únicas; el único archivo excluido es ese artefacto generado para no contar dos veces la plantilla y el bundle.
 
 ### Estructura
 
